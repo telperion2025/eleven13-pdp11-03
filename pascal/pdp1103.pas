@@ -59,32 +59,43 @@ end;
 
 { Is the PDP-11 in a loop that only an interrupt can end? RT-11 waits for a key in one, and
   not with a WAIT instruction. It is such a loop if registers and memory become again what
-  they were. }
-function WaitsInLoop(Machine: TMachine): boolean;
+  they were. To compare the memory takes long if there is much. }
+function WaitsInLoop(Machine: TMachine; MemoryToo: boolean): boolean;
 var
   State: TCpuState;
   Before: array[0..7] of longint;
-  Psw, i: longint;
   Ram: TWordArray;
+
+  { Run until the registers are again as they were. }
+  function Returns: boolean;
+  var
+    Psw, i: longint;
+  begin
+    Result := false;
+    Psw := State.Psw;
+    for i := 1 to LONGEST_WAIT_LOOP do
+    begin
+      Machine.Cpu.Step;
+      if State.Halted then
+        exit;
+      if (State.R[7] = Before[7]) and (State.Psw = Psw)
+        and CompareMem(@State.R[0], @Before[0], sizeof(Before)) then
+        exit(true);
+    end;
+  end;
+
 begin
-  Result := false;
   State := Machine.Board.State;
   if State.Waiting or not Machine.Clock.OnlyBackgroundEvents then
-    exit;
-  for i := 0 to 7 do
-    Before[i] := State.R[i];
-  Psw := State.Psw;
+    exit(false);
+  Move(State.R[0], Before[0], sizeof(Before));
+  if not Returns then
+    exit(false);
+  if not MemoryToo then
+    exit(true);
   Ram := copy(Machine.Board.Ram);
-  for i := 1 to LONGEST_WAIT_LOOP do
-  begin
-    Machine.Cpu.Step;
-    if State.Halted then
-      exit;
-    if (State.R[7] = Before[7]) and (State.Psw = Psw)
-      and CompareMem(@State.R[0], @Before[0], sizeof(Before))
-      and CompareMem(@Machine.Board.Ram[0], @Ram[0], 2 * length(Ram)) then
-      exit(true);
-  end;
+  Result := Returns
+    and CompareMem(@Machine.Board.Ram[0], @Ram[0], length(Ram) * sizeof(Ram[0]));
 end;
 
 { Run until the user quits. }
@@ -98,6 +109,7 @@ var
   StartTime: qword;
   Paced: boolean;                 { does it run at the speed of the real one? }
   PacedRounds: integer;
+  Rounds: longword;
 begin
   Debug := nil;
   if Options.Debug then
@@ -116,6 +128,7 @@ begin
     Machine.Cpu.IdleLimit := 2 * IDLE_CYCLES_PER_MS;
   StartTime := GetTickCount64;
   PacedRounds := 0;
+  Rounds := 0;
   Panel.Poll;
   if Panel.Halt then
     Machine.Board.State.Halted := true;
@@ -127,7 +140,8 @@ begin
       Paced := Panel.RealSpeed;
       if not Paced and not Options.MaxSpeed and (Debug = nil) then
       begin
-        if WaitsInLoop(Machine) then
+        inc(Rounds);
+        if WaitsInLoop(Machine, (PacedRounds = 0) or (Rounds mod 50 = 0)) then
           PacedRounds := WAITING_ROUNDS
         else if PacedRounds > 0 then
           dec(PacedRounds);
