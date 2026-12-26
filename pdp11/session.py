@@ -1,18 +1,15 @@
 """
-A PDP-11 with its terminals: the emulator as a separate process, without a window, and
-the windows of the terminals at the other end of its serial lines.
+The PDP-11/03 while the power is on: the emulator as a separate process, without a window,
+and the windows of the terminals at the other end of its serial lines.
 
 The console is a VT100, a VT52 or a Tektronix 4010. A 4010 can also be on a second line,
-beside a VT100 or VT52. Two emulators can run behind the windows: this one, and the Free
-Pascal one in pascal/, which is much faster but has to be built first.
-
-This belongs to the host's side, like main.py and gui.py (spec §19.6).
+beside a VT100 or VT52. A third line goes to the front panel (desk.py).
 """
 
 from __future__ import annotations
 
+import shutil
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -25,13 +22,10 @@ from pdp11.serial_line import Line, SecondLine
 if TYPE_CHECKING:  # pragma: no cover -- typing only
     import tkinter as tk
 
-WINDOWS = ("vt100", "vt52", "4010")            # the consoles that are windows
-ENGINES = ("auto", "python", "pascal")
-BAUD_RATES = (*tek4010_window.BAUD_RATES, 19200)
-BREAK = b"\x05"                                 # Ctrl-E: see RAW_BREAK in terminal.py
+BREAK = b"\x05"                                 # Ctrl-E: see KEY_BREAK in terminals.pas
 
-PYTHON_ENGINE = [sys.executable, "-m", "pdp11.main"]
-PASCAL_ENGINE = Path(__file__).resolve().parent.parent / "pascal" / "build" / "eleven13"
+PASCAL = Path(__file__).resolve().parent.parent / "pascal"
+ENGINE = PASCAL / "build" / "pdp1103"
 
 TerminalWindow = vt100_window.Window | tek4010_window.Window
 
@@ -41,33 +35,29 @@ GAP = 12                                        # between two windows
 
 @dataclass
 class Session:
-    command: Sequence[str]                      # the emulator, without --console and --line2
-    console: str = "vt100"
+    command: Sequence[str]                      # the emulator and its disks
+    console: str = "vt52"
     second: bool = False                        # a 4010 on the second line
     baud: int | None = None                     # of the 4010, or else of the console
-    machine: str = ""
-    help: str = ""
 
 
-def pascal_engine_does(second_line: bool = False) -> bool:
-    """True when the Pascal emulator has been built, and is new enough for what is needed."""
-    try:
-        done = subprocess.run([PASCAL_ENGINE, "--help"], capture_output=True, timeout=10,
-                              check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return b" raw " in done.stdout and (not second_line or b"--line2" in done.stdout)
+class EngineError(Exception):
+    """The emulator cannot be built. The message is for the user."""
 
 
-def choose_engine(choice: str = "auto", second_line: bool = False) -> list[str]:
-    if choice == "python":
-        return PYTHON_ENGINE
-    if pascal_engine_does(second_line):
-        return [str(PASCAL_ENGINE)]
-    if choice == "pascal":
-        raise SystemExit(f"{PASCAL_ENGINE} does not run, or is too old for this. "
-                         "Build it with: make -C pascal")
-    return PYTHON_ENGINE
+def engine() -> str:
+    """The emulator, built first if that is still to be done"""
+    if shutil.which("fpc") and shutil.which("make"):
+        done = subprocess.run(["make", "-C", PASCAL], capture_output=True, text=True, check=False)
+        if done.returncode:
+            raise EngineError("The emulator cannot be built:\n\n"
+                              + (done.stdout + done.stderr)[-1500:])
+    elif not ENGINE.exists():
+        raise EngineError("The emulator has to be built once, with the Free Pascal compiler. "
+                          "Install it with\n\n    brew install fpc\n\non a Mac, or with\n\n"
+                          "    sudo apt install fpc\n\non Debian and Ubuntu, and switch the power "
+                          "on again.")
+    return str(ENGINE)
 
 
 class Terminals:
@@ -84,6 +74,8 @@ class Terminals:
         command = [*session.command, "--console", "raw"]
         if self._second is not None:
             command += ["--line2", self._second.device]
+        self.panel = SecondLine()
+        command += ["--panel", self.panel.device]
         self._line = Line(command, self._errors)
         self.exit_code: int | None = None
 
@@ -92,8 +84,6 @@ class Terminals:
         self.console = self._open(session.console, self._line, widest, 0)
         self.console.add_button("BREAK", lambda: self._line.send(BREAK))
         self.console.add_button("Power off", self.power_off)
-        if session.help:
-            self.console.add_button("Help", self._show_help)
         self.second_terminal: TerminalWindow | None = None
         if self._second is not None:
             self.second_terminal = self._open("4010", self._second, widest,
@@ -116,28 +106,22 @@ class Terminals:
             if self._session.second or baud is None:
                 baud = vt100_window.DEFAULT_BAUD
             window = vt100_window.Window(top, line, baud, kind == "vt52", widest)
-        top.title(f"{top.title()} — PDP-{self._session.machine}")
+        top.title(f"{top.title()} — PDP-11/03")
         if self._session.second:
             top.geometry(f"+{left}+{GAP}")
         top.protocol("WM_DELETE_WINDOW", self.power_off)
         self.windows.append(top)
         return window
 
-    def _show_help(self) -> None:
-        import tkinter as tk
-
-        top = tk.Toplevel(self.windows[0])
-        top.title("Help")
-        text = tk.Text(top, wrap=tk.WORD, width=76, height=32, padx=10, pady=10)
-        text.insert(tk.END, self._session.help)
-        text.configure(state=tk.DISABLED)
-        text.pack(fill=tk.BOTH, expand=True)
+    def type(self, text: str) -> None:
+        """As if it had been typed on the console"""
+        self._line.send(text.encode("ascii"))
 
     def power_off(self) -> None:
         from tkinter import messagebox
 
         if self._line.open and not messagebox.askokcancel(
-                "Power off", f"Switch the PDP-{self._session.machine} off?\n\nWhat is on its disks "
+                "Power off", "Switch the PDP-11/03 off?\n\nWhat is on its disks "
                 "stays there. What is only in its memory is lost.",
                 parent=self.windows[0]):
             return
@@ -160,6 +144,7 @@ class Terminals:
         self._line.close()
         if self._second is not None:
             self._second.close()
+        self.panel.close()
         self.exit_code = self._line.wait(60.0)  # a snapshot takes a while
         self._errors.seek(0)
         message = self._errors.read().decode(errors="replace").strip()
@@ -168,40 +153,3 @@ class Terminals:
             self._ended("")
         else:
             self._ended(message or f"The emulator ended with code {self.exit_code}.")
-
-
-def open_root(purpose: str) -> tk.Tk:
-    try:
-        import tkinter as tk
-    except ImportError as error:
-        raise SystemExit(f"{purpose} needs tkinter. On Linux install the system's package for it, "
-                         "such as python3-tk; on macOS and Windows it is part of Python. "
-                         "For text in this window there is --console odt.") from error
-    try:
-        return tk.Tk()
-    except tk.TclError as error:
-        raise SystemExit(f"{purpose} needs a screen: {error}. For text in this window there is "
-                         "--console odt.") from error
-
-
-def run_session(session: Session) -> int:
-    """Open the windows and wait until they are closed. Returns the emulator's exit code."""
-    root = open_root("The terminal's window")
-    root.withdraw()
-    problems: list[str] = []
-
-    def ended(message: str) -> None:
-        problems.append(message)
-        root.quit()
-
-    try:
-        terminals = Terminals(root, session, ended)
-    except OSError as error:
-        raise SystemExit(f"{session.command[0]} does not start: {error}") from error
-    try:
-        root.mainloop()
-    except KeyboardInterrupt:
-        terminals.end()
-    if problems and problems[0]:
-        print(problems[0], file=sys.stderr)
-    return terminals.exit_code or 0

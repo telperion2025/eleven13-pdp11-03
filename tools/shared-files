@@ -1,0 +1,50 @@
+# What this repository takes from eleven13, one path a line; a folder stands for all of
+# it, and a ! leaves something out again.
+# tools/carry-across reads this list.
+.python-version
+bcpl
+!bcpl/bootstrap.py
+!bcpl/build.py
+demos/tek4010
+docs/tek4010.png
+fortran
+gallery
+!gallery/build.py
+images/RTV4RK.00
+images/RT-11_v4.0_ORIGINAL_DISKS/RT-11 v4.0 BIN RX01 1-7 (ORIGINAL DISK)/RT-11 v4.0 BIN RX01 1-7 (ORIGINAL DISK).img
+pascal/Makefile
+pascal/eleven13.pas
+pascal/src/board.pas
+pascal/src/bootloader.pas
+pascal/src/bus.pas
+pascal/src/cpu.pas
+pascal/src/cpubase.pas
+pascal/src/cpueis.pas
+pascal/src/cpustate.pas
+pascal/src/debugger.pas
+pascal/src/disassembler.pas
+pascal/src/diskimages.pas
+pascal/src/dl11.pas
+pascal/src/emuerrors.pas
+pascal/src/floatarith.pas
+pascal/src/instructionset.pas
+pascal/src/kw11.pas
+pascal/src/machine.pas
+pascal/src/monitor.pas
+pascal/src/options.pas
+pascal/src/rk11.pas
+pascal/src/rl11.pas
+pascal/src/rx11.pas
+pascal/src/snapshot.pas
+pascal/src/stateio.pas
+pascal/src/systemclock.pas
+pascal/src/terminals.pas
+pascal/tests/lockstep.pas
+pdp11/graphics/tek4010.py
+pdp11/graphics/vt100.py
+pdp11/serial_line.py
+pdp11/session.py
+pdp11/tek4010_window.py
+pdp11/tests/test_tek4010.py
+pdp11/tests/test_vt100.py
+pdp11/vt100_window.py

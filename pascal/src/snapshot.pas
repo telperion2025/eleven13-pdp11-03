@@ -1,10 +1,9 @@
 { Snapshots: the whole state of the machine in a file, to go on from later.
 
   The file is JSON: a header, and in "core" the state itself, which is JSON too, packed
-  with zlib and written in base64. The Python version reads and writes the same files.
-  Disks and tapes are not in it, only their names: attach the same ones again.
-
-  Counterpart of pdp11/control/snapshot.py. }
+  with zlib and written in base64. It is not the same as
+  that of an 11/03 in eleven13, which has the registers of larger PDP-11s too.
+  Disks are not in it, only their names: attach the same ones again. }
 unit Snapshot;
 
 {$mode objfpc}{$H+}
@@ -26,8 +25,8 @@ uses SysUtils, Classes, DateUtils, jsonparser, base64, zstream, SystemClock, Bus
   DiskImages, EmuErrors;
 
 const
-  FILE_FORMAT  = 'eleven13-snapshot';
-  FILE_VERSION = 2;
+  FILE_FORMAT  = 'pdp11-03-snapshot';
+  FILE_VERSION = 1;
 
 type
   TStateMethod = procedure(Archive: TStateArchive) of object;
@@ -87,8 +86,6 @@ function EventState(Machine: TMachine; const Event: TClockEvent): TJSONObject;
 var
   Ref: TJSONObject;
 begin
-  if EventNames[Event.Kind] = '' then
-    raise EUserError.Create('no snapshot is possible while the TQK11 tape is moving');
   Ref := TJSONObject.Create;
   if Event.Target = Machine.Cpu then
     Ref.Add('obj', 'cpu')
@@ -118,33 +115,15 @@ var
   Board: TSystemBoard;
   Archive, Item: TStateArchive;
   Events: TJSONArray;
-  Rom, ClockState: TJSONObject;
+  ClockState: TJSONObject;
   i: integer;
 begin
   Board := Machine.Board;
   Archive := TStateArchive.CreateSave;
   try
-    Archive.Remark('profile', Board.Profile.Key);
     SavePart(Archive, 'cpu', @Board.State.State);
-    if Board.Mmu = nil then
-    begin
-      Archive.Remark('mmu', '');
-      Archive.Remark('map', '');
-    end
-    else
-    begin
-      SavePart(Archive, 'mmu', @Board.Mmu.State);
-      SavePart(Archive, 'map', @Board.BusMap.State);
-    end;
     Archive.Data.Add('ram', PackWords(Board.Ram));
-    if Board.Rom = nil then
-      Archive.Remark('rom', '')
-    else
-    begin
-      Rom := PackWords(Board.Rom);
-      Rom.Add('base', Board.RomBase);
-      Archive.Data.Add('rom', Rom);
-    end;
+    Archive.Data.Add('rom', PackWords(Board.Rom));
     for i := 0 to Board.WindowCount - 1 do
     begin
       Item := Archive.BeginItem('devices', i);
@@ -240,8 +219,8 @@ var
   Target: TFileStream;
 begin
   Core := StateText(Machine);
-  Text := Format('{'#10'  "format": "%s",'#10'  "version": %d,'#10'  "profile": "%s",'#10
-    + '  "created": "%s",'#10'  "core": "', [FILE_FORMAT, FILE_VERSION, Machine.Board.Profile.Key,
+  Text := Format('{'#10'  "format": "%s",'#10'  "version": %d,'#10''
+    + '  "created": "%s",'#10'  "core": "', [FILE_FORMAT, FILE_VERSION,
       FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss"Z"', LocalTimeToUniversal(Now))])
     + Pack(Core[1], length(Core)) + '"'#10'}'#10;
   try
@@ -343,22 +322,8 @@ var
   i: integer;
 begin
   Board := Machine.Board;
-  if State.Strings['profile'] <> Board.Profile.Key then
-    Bad(Format('it is of an %s, this machine is an %s',
-      [State.Strings['profile'], Board.Profile.Key]));
   UnpackWords(State.Objects['ram'], 'memory', Board.Ram);
-  if not State.Nulls['rom'] then
-  begin
-    UnpackWords(State.Objects['rom'], 'boot PROM', Board.Rom);
-    Board.RomBase := State.Objects['rom'].Integers['base'];
-  end;
-  if Board.Mmu <> nil then
-  begin
-    if State.Nulls['mmu'] or State.Nulls['map'] then
-      Bad('it has no memory management state');
-    RestorePart(State, 'mmu', @Board.Mmu.State);
-    RestorePart(State, 'map', @Board.BusMap.State);
-  end;
+  UnpackWords(State.Objects['rom'], 'boot PROM', Board.Rom);
   List := State.Arrays['devices'];
   for i := 0 to List.Count - 1 do
   begin
@@ -397,7 +362,7 @@ begin
       Wrapper := GetJSON(Text);
       if not (Wrapper is TJSONObject)
         or (TJSONObject(Wrapper).Get('format', '') <> FILE_FORMAT) then
-        Bad(Path + ' is not a snapshot of eleven13');
+        Bad(Path + ' is not a snapshot of this emulator');
       if TJSONObject(Wrapper).Get('version', 0) <> FILE_VERSION then
         Bad(Format('%s has version %d, not %d',
           [Path, TJSONObject(Wrapper).Get('version', 0), FILE_VERSION]));

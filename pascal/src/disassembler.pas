@@ -66,7 +66,7 @@ var
 
   function NextWord: longint;
   begin
-    Result := Board.ExamineWord(Next, true);
+    Result := Board.ReadWord(Next);
     Next := (Next + 2) and &177777;
   end;
 

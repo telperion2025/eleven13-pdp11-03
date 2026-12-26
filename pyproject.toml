@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pdp11-03"
+version = "0.1.0"
+description = "A DEC PDP-11/03 on your desk: with floppies, a VT52 and a Tektronix 4010"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []                      # only what comes with Python
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+
+[project.scripts]
+pdp11-03 = "pdp11.desk:main"           # the machine in its window
+tek4010 = "pdp11.tek4010_window:main"  # a Tektronix 4010 for any program on a serial line
+
+[tool.hatch.build.targets.wheel]
+packages = ["pdp11"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]                 # shared with eleven13, and to be put right there
+module = "pdp11.vt100_window"
+disable_error_code = ["assignment"]
+
+[tool.pytest.ini_options]
+testpaths = ["pdp11/tests"]

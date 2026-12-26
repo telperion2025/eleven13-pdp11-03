@@ -1,7 +1,5 @@
-{ --boot: what a DEC boot PROM does. Read the first block of a disk or tape into memory
-  at 0 and jump to it, with the unit number in R0 and the controller's address in R1.
-
-  Counterpart of pdp11/control/boot.py. }
+{ --boot: what a DEC boot PROM does. Read the first block of a disk into memory
+  at 0 and jump to it, with the unit number in R0 and the controller's address in R1. }
 unit BootLoader;
 
 {$mode objfpc}{$H+}
@@ -10,12 +8,12 @@ interface
 
 uses Board;
 
-{ Device: rx, rk, rl, rp, mt or mm }
+{ Device: rx, rk or rl }
 procedure BootFrom(Board: TSystemBoard; const Device: string);
 
 implementation
 
-uses SysUtils, Bus, CpuState, DiskImages, EmuErrors, Rx11, Rk11, Rl11, Rh70Disk, Rh70Tape, Tm11;
+uses SysUtils, Bus, CpuState, DiskImages, EmuErrors, Rx11, Rk11, Rl11;
 
 const
   BOOT_STACK = &2000;
@@ -29,18 +27,6 @@ begin
     exit;
   for i := First to First + Count - 1 do
     Insert(Image.ReadSector(i), Data, length(Data));
-end;
-
-{ DEC's tapes start with a label. The boot block is the second record. }
-procedure ReadTape(Tape: TTapeImage; const Device: string; var Data: TBytes);
-begin
-  if Tape = nil then
-    exit;
-  Tape.Rewind;
-  Tape.ReadForward(Data);
-  if Tape.ReadForward(Data) <> tsRecord then
-    raise EUserError.CreateFmt('--boot %s: %s has no boot block', [Device, Tape.Path]);
-  Data := copy(Data, 0, BOOT_BYTES);
 end;
 
 procedure BootFrom(Board: TSystemBoard; const Device: string);
@@ -63,24 +49,12 @@ begin
       inc(Csr, &12);                         { the PROM leaves the address of RKDA }
     end
     else if (Device = 'rl') and (Item is TRl11) then
-      ReadDisk(TRl11(Item).BootImage, 0, 2, Data)
-    else if (Device = 'rp') and (Item is TRh70) then
-      ReadDisk(TRh70(Item).BootImage, 0, 1, Data)
-    else if (Device = 'mt') and (Item is TTm11) then
-    begin
-      ReadTape(TTm11(Item).Tape, Device, Data);
-      inc(Csr, 2);
-    end
-    else if (Device = 'mm') and (Item is TTu45) then
-      ReadTape(TTu45(Item).BootTape, Device, Data);
+      ReadDisk(TRl11(Item).BootImage, 0, 2, Data);
     if Data <> nil then
       break;
   end;
   if Data = nil then
-    if (Device = 'mt') or (Device = 'mm') then
-      raise EUserError.CreateFmt('--boot %s: there is no tape', [Device])
-    else
-      raise EUserError.CreateFmt('--boot %s: there is no disk', [Device]);
+    raise EUserError.CreateFmt('--boot %s: there is no disk', [Device]);
   for i := 0 to length(Data) div 2 - 1 do
     if i <= high(Board.Ram) then
       Board.Ram[i] := Data[2 * i] or Data[2 * i + 1] shl 8;

@@ -24,7 +24,7 @@ implementation
 procedure Note(const Text: string);
 begin
   { CR as well: the terminal may be in raw mode }
-  write(StdErr, 'eleven13: ', Text, #13#10);
+  write(StdErr, 'pdp1103: ', Text, #13#10);
   flush(StdErr);
 end;
 

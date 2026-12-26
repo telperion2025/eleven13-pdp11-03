@@ -5,9 +5,7 @@
     <address>\    deposit: asks for the new value
     G [address]   go, from there or from the last address examined
     P             proceed from where the program stopped
-    Q             leave the emulator
-
-  Counterpart of pdp11/control/front_panel.py. P is new. }
+    Q             leave the emulator }
 unit Monitor;
 
 {$mode objfpc}{$H+}
@@ -118,9 +116,6 @@ var
 begin
   if FHost.IsTty then
     PrintLine('');                   { the guest may have stopped in the middle of a line }
-  { The 11/70 and the J-11 show where they stopped. }
-  if FMachine.Board.Profile.HasMmu then
-    PrintLine('^' + OctStr(FMachine.Board.State.R[PC], 6));
   repeat
     Print(FPrompt);
     if not ReadLine(Line) then
@@ -133,7 +128,7 @@ procedure TMonitor.ShowWord(Address: longint);
 begin
   FCurrent := Address;
   try
-    PrintLine(OctStr(Address, 6) + '/ ' + OctStr(FMachine.Board.ExamineWord(Address), 6));
+    PrintLine(OctStr(Address, 6) + '/ ' + OctStr(FMachine.Board.ReadWord(Address), 6));
   except
     on EBusAbort do
       PrintLine('?');

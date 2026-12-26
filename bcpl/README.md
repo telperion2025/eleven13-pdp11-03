@@ -6,13 +6,7 @@ A BCPL compiler that runs on the PDP-11 itself, under RT-11, and makes programs 
 
 ## Start
 
-Work on copies of the disks, because RT-11 writes to them:
-
-```sh
-cp images/RTV4RK.00 work.rk05
-cp bcpl/bcpl.rx01 bcpl.rx01
-uv run eleven13 --machine 11/03 --rk work.rk05 --disk bcpl.rx01 --boot rk
-```
+It is in the box of floppies. Start the machine with it in drive 0, and with the RT-11 V4 cartridge.
 
 Copy the compiler to the system disk once:
 
@@ -54,7 +48,7 @@ Compile it and run it:
 
 HELLO, QUEENS and REALS write text. SPIRO, SURF and TREE draw on a Tektronix 4010; TREE lets you plant trees with the crosshair. They are on the floppy ready to run, for example `RUN DX0:QUEENS`.
 
-The drawing library `TEK.BCP` uses the 4010 on the second serial line, at 176500, if the machine has one there. Otherwise it draws on the console, which must then be a 4010. The emulator's own 4010 window, with `--console 4010` and `--line2 4010`, comes with pull request 20.
+The drawing library `TEK.BCP` uses the 4010 on the second serial line, at 176500, if the machine has one there. Otherwise it draws on the console, which must then be a 4010. In the machine's window, choose the 4010 beside the VT52, or as the only terminal.
 
 ## The language
 
@@ -146,10 +140,8 @@ python3 bcpl/rt11disk.py get my.rx01 SQUARE.BCP
 | `../fortran/FPMATH.MAC`, `FPBCPL.MAC`, `FPBASE.MAC` | the arithmetic with real numbers, and what connects it to BCPL. They are not on the floppy |
 | `BLIB.BCP`, `LIBHDR.BCP` | the library, and its declarations |
 | `TEK.BCP`, `FLT.BCP`, `demos/` | drawing library, procedures for real numbers, demos |
-| `bootstrap.py` | runs the compiler on your computer, by translating BCPL to Python |
-| `build.py` | makes `bcpl.rx01` from all of these |
 
-After a change, run `uv run python bcpl/build.py`. RT-11's own MACRO assembles the run time system on the emulated 11/03, which takes most of the time, a minute or two. With `--check`, the 11/03 also compiles the compiler, and the result must be the same as the one made on your computer.
+`bcpl.rx01` is made from these files in [eleven13](https://github.com/telperion2025/eleven13), where the compiler is developed.
 
 On the PDP-11 alone, with the floppy in DX0: and an empty one in DX1:, this compiles the compiler:
 

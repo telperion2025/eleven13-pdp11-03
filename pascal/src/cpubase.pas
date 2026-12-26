@@ -1,11 +1,6 @@
-{ The basic instruction set: everything on the 11/20, plus the small additions of
-  the later machines (RTT, MFPT, SPL, MTPS, MFPS, MARK, MFPI, MTPI, MFPD, MTPD).
+{ The basic instruction set, with RTT, MARK, MTPS and MFPS.
 
-  Condition codes are set before the result is written, because the destination
-  can be the PSW itself.
-
-  Counterpart of pdp11/cpu/instructions/control.py, single_operand.py,
-  double_operand.py, branch.py and jump_subroutine.py. }
+  Condition codes are set before the result is written. }
 unit CpuBase;
 
 {$mode objfpc}{$H+}
@@ -18,7 +13,7 @@ procedure DefineBaseInstructions(C: TCpu);
 
 implementation
 
-uses Profiles, Bus, CpuState;
+uses Bus, CpuState;
 
 { N and Z for a result of 8 or 16 bits }
 function NZ(Value: longint; IsByte: boolean): longint; inline;
@@ -68,24 +63,15 @@ end;
 
 { -- double operand --------------------------------------------------------------- }
 
-{ Read the source, then evaluate the destination address. The order shows in forms
-  like ADD R1,(R1)+: most models use R1 as it was, but the 11/20 and J-11 read a
-  source register only after the destination's autoincrement or autodecrement. }
+{ Read the source, then evaluate the destination address: ADD R1,(R1)+ adds R1 as it
+  was. }
 procedure SourceThenDestination(C: TCpu; IsByte: boolean; out Source, Address: longint); inline;
 var
   Spec: longint;
 begin
   Spec := C.Op shr 6 and &77;
-  if (Spec < &10) and C.Profile.LateRegisterSource then
-  begin
-    Address := C.OperandAddress(C.Op and &77, IsByte);
-    Source := C.ReadOperand(Spec, -1, IsByte);
-  end
-  else
-  begin
-    Source := C.ReadOperand(Spec, C.OperandAddress(Spec, IsByte), IsByte);
-    Address := C.OperandAddress(C.Op and &77, IsByte);
-  end;
+  Source := C.ReadOperand(Spec, C.OperandAddress(Spec, IsByte), IsByte);
+  Address := C.OperandAddress(C.Op and &77, IsByte);
 end;
 
 procedure Mov(C: TCpu);
@@ -367,19 +353,16 @@ procedure Asrb(C: TCpu); begin Unary(C, uoAsr, true); end;
 procedure Asl(C: TCpu);  begin Unary(C, uoAsl, false); end;
 procedure Aslb(C: TCpu); begin Unary(C, uoAsl, true); end;
 
-{ N and Z come from the new low byte. The 11/20 leaves V alone. }
+{ N and Z come from the new low byte. }
 procedure Swab(C: TCpu);
 var
-  Spec, Address, Value, Changed: longint;
+  Spec, Address, Value: longint;
 begin
   Spec := C.Op and &77;
   Address := C.OperandAddress(Spec, false);
   Value := C.ReadForUpdate(Spec, Address, false);
   Value := (Value shl 8 or Value shr 8) and &177777;
-  Changed := PSW_CC;
-  if not C.Profile.SwabClearsV then
-    Changed := PSW_N or PSW_Z or PSW_C;
-  SetCodes(C, Changed, NZ(Value and &377, true));
+  SetCodes(C, PSW_CC, NZ(Value and &377, true));
   C.WriteUpdated(Spec, Address, Value, false);
 end;
 
@@ -496,15 +479,10 @@ begin
   Result := Spec >= &10;
   if not Result then
   begin
-    if C.Profile.RegisterJumpVector = &4 then
-      C.RequestTrap(TRAP_PRV)
-    else
-      C.RequestTrap(TRAP_ILL);
+    C.RequestTrap(TRAP_PRV);
     exit;
   end;
   Target := C.OperandAddress(Spec, false);
-  if C.Profile.JumpUsesIncremented and (Spec shr 3 = 2) then
-    Target := C.State.R[Spec and 7];
 end;
 
 procedure Jmp(C: TCpu);
@@ -577,19 +555,16 @@ begin
   NewPc := C.Board.ReadWord(StackPointer);
   NewPsw := C.Board.ReadWord((StackPointer + 2) and &177777);
   C.State.R[SP] := (StackPointer + 4) and &177777;
-  if C.State.Mode <> MODE_KERNEL then
-    C.State.LoadPswProtected(NewPsw)
-  else
-    C.State.LoadPsw(NewPsw);
+  C.State.LoadPsw(NewPsw);
   C.State.R[PC] := NewPc;
 end;
 
-{ A T bit that RTI restores traces at once; after RTT, and on the 11/20, it waits
-  for the next instruction. }
+{ A T bit that RTI restores traces at once; after RTT it waits for the next
+  instruction. }
 procedure Rti(C: TCpu);
 begin
   Rtt(C);
-  if C.Profile.HasRtt and (C.State.Psw and PSW_T <> 0) then
+  if C.State.Psw and PSW_T <> 0 then
     C.RequestTrap(TRAP_TRC);
 end;
 
@@ -597,13 +572,7 @@ end;
 
 procedure Halt_(C: TCpu);
 begin
-  if C.State.Mode = MODE_KERNEL then
-    C.State.Halted := true
-  else
-  begin
-    C.State.CpuError := C.State.CpuError or CPUERR_HALT;
-    C.RequestTrap(TRAP_PRV);
-  end;
+  C.State.Halted := true;
 end;
 
 procedure Wait(C: TCpu);
@@ -611,15 +580,12 @@ begin
   C.State.Waiting := true;
 end;
 
-{ Bus init: every device drops what it is doing. A no-op outside kernel mode. }
+{ Bus init: every device drops what it is doing. }
 procedure Reset_(C: TCpu);
 var
   i: integer;
   Device: TBusDevice;
 begin
-  if C.State.Mode <> MODE_KERNEL then
-    exit;
-  C.Board.ResetCpuRegisters;
   for i := 0 to C.Board.Backplane.Count - 1 do
   begin
     Device := C.Board.Backplane[i];
@@ -628,15 +594,6 @@ begin
     Device.Reset;
   end;
   C.Board.Backplane.Changed := true;
-end;
-
-{ R0 <- processor type. Reserved on older CPUs. }
-procedure Mfpt(C: TCpu);
-begin
-  if C.Profile.CpuType = 0 then
-    C.RequestTrap(TRAP_ILL)
-  else
-    C.State.R[0] := C.Profile.CpuType;
 end;
 
 { 240-277: bits <3:0> select condition codes, bit 4 is set or clear }
@@ -648,24 +605,14 @@ begin
     C.State.Psw := C.State.Psw and not (C.Op and &17);
 end;
 
-procedure Spl(C: TCpu);
-begin
-  if C.State.Mode = MODE_KERNEL then
-    SetCodes(C, PSW_IPL, (C.Op and 7) shl 5);
-end;
-
-{ The T bit cannot be changed this way, and outside kernel mode only the condition
-  codes are written. }
+{ The T bit cannot be changed this way. }
 procedure Mtps(C: TCpu);
 var
-  Spec, Value, Writable: longint;
+  Spec, Value: longint;
 begin
   Spec := C.Op and &77;
   Value := C.ReadOperand(Spec, C.OperandAddress(Spec, true), true);
-  Writable := &357;
-  if C.State.Mode <> MODE_KERNEL then
-    Writable := &17;
-  SetCodes(C, Writable, Value and Writable);
+  SetCodes(C, &357, Value and &357);
 end;
 
 { To a register, MFPS extends the sign. }
@@ -683,75 +630,6 @@ begin
     C.WriteOperand(Spec, Address, Value, true);
 end;
 
-{ -- moves between the current and the previous address space ------------------------------------ }
-
-function PreviousMode(C: TCpu): longint; inline;
-begin
-  Result := C.State.Psw shr 12 and 3;
-end;
-
-procedure MoveFromPrevious(C: TCpu; ISpace: boolean);
-var
-  Spec, Address, Previous, Value: longint;
-begin
-  Spec := C.Op and &77;
-  Previous := PreviousMode(C);
-  Address := C.OperandAddress(Spec, false);
-  if Address >= 0 then
-  begin
-    { When both modes are user, MFPI reads D space: a program cannot read the text
-      of an execute-only page. }
-    if (Previous = MODE_USER) and (C.State.Mode = MODE_USER) then
-      ISpace := false;
-    Value := C.Board.ReadWordMode(Address, Previous, ISpace);
-  end
-  else if (Spec = SP) and (Previous <> C.State.Mode) then
-    Value := C.State.Sps[Previous]
-  else
-    Value := C.State.R[Spec];
-  SetCodes(C, PSW_NZV, NZ(Value, false));
-  C.PushWord(Value);
-end;
-
-{ The pop happens before the destination address is evaluated. }
-procedure MoveToPrevious(C: TCpu; ISpace: boolean);
-var
-  Spec, Address, Previous, Value: longint;
-begin
-  Spec := C.Op and &77;
-  Previous := PreviousMode(C);
-  Value := C.PopWord;
-  C.State.RegisterChanges := &26;               { MMR1: SP + 2 }
-  SetCodes(C, PSW_NZV, NZ(Value, false));
-  Address := C.OperandAddress(Spec, false);
-  if Address >= 0 then
-    C.Board.WriteWordMode(Address, Value, Previous, ISpace)
-  else if (Spec = SP) and (Previous <> C.State.Mode) then
-    C.State.Sps[Previous] := Value
-  else
-    C.State.R[Spec] := Value;
-end;
-
-procedure Mfpi(C: TCpu);
-begin
-  MoveFromPrevious(C, true);
-end;
-
-procedure Mfpd(C: TCpu);
-begin
-  MoveFromPrevious(C, false);
-end;
-
-procedure Mtpi(C: TCpu);
-begin
-  MoveToPrevious(C, true);
-end;
-
-procedure Mtpd(C: TCpu);
-begin
-  MoveToPrevious(C, false);
-end;
-
 { -- opcodes ---------------------------------------------------------------------------------------- }
 
 procedure DefineBaseInstructions(C: TCpu);
@@ -759,13 +637,13 @@ procedure DefineBaseInstructions(C: TCpu);
   { The word form, and the byte form with bit 15 set }
   procedure Pair(Pattern, Mask: longint; WordForm, ByteForm: TInstruction);
   begin
-    C.Define(Pattern, Mask, capBase, WordForm);
-    C.Define(&100000 or Pattern, Mask, capBase, ByteForm);
+    C.Define(Pattern, Mask, WordForm);
+    C.Define(&100000 or Pattern, Mask, ByteForm);
   end;
 
   procedure DefineBranch(Pattern: longint; Handler: TInstruction);
   begin
-    C.Define(Pattern, &177400, capBase, Handler);
+    C.Define(Pattern, &177400, Handler);
   end;
 
 begin
@@ -774,8 +652,8 @@ begin
   Pair(&030000, &170000, @Bit, @Bitb);
   Pair(&040000, &170000, @Bic, @Bicb);
   Pair(&050000, &170000, @Bis, @Bisb);
-  C.Define(&060000, &170000, capBase, @Add);
-  C.Define(&160000, &170000, capBase, @Sub);
+  C.Define(&060000, &170000, @Add);
+  C.Define(&160000, &170000, @Sub);
 
   Pair(&005000, &177700, @Clr, @Clrb);
   Pair(&005100, &177700, @Com, @Comb);
@@ -789,7 +667,7 @@ begin
   Pair(&006100, &177700, @Rol, @Rolb);
   Pair(&006200, &177700, @Asr, @Asrb);
   Pair(&006300, &177700, @Asl, @Aslb);
-  C.Define(&000300, &177700, capBase, @Swab);
+  C.Define(&000300, &177700, @Swab);
 
   DefineBranch(&000400, @Br);
   DefineBranch(&001000, @Bne);
@@ -807,29 +685,23 @@ begin
   DefineBranch(&103000, @Bcc);
   DefineBranch(&103400, @Bcs);
 
-  C.Define(&000100, &177700, capBase, @Jmp);
-  C.Define(&004000, &177000, capBase, @Jsr);
-  C.Define(&000200, &177770, capBase, @Rts);
-  C.Define(&006400, &177700, capEis, @Mark);
-  C.Define(&104000, &177400, capBase, @Emt);
-  C.Define(&104400, &177400, capBase, @Trap);
+  C.Define(&000100, &177700, @Jmp);
+  C.Define(&004000, &177000, @Jsr);
+  C.Define(&000200, &177770, @Rts);
+  C.Define(&006400, &177700, @Mark);
+  C.Define(&104000, &177400, @Emt);
+  C.Define(&104400, &177400, @Trap);
 
-  C.Define(&000000, &177777, capBase, @Halt_);
-  C.Define(&000001, &177777, capBase, @Wait);
-  C.Define(&000002, &177777, capBase, @Rti);
-  C.Define(&000003, &177777, capBase, @Bpt);
-  C.Define(&000004, &177777, capBase, @Iot);
-  C.Define(&000005, &177777, capBase, @Reset_);
-  C.Define(&000006, &177777, capEis, @Rtt);
-  C.Define(&000007, &177777, capBase, @Mfpt);
-  C.Define(&000240, &177740, capBase, @ConditionCodes);
-  C.Define(&000230, &177770, capMmu, @Spl);
-  C.Define(&106400, &177700, capMps, @Mtps);
-  C.Define(&106700, &177700, capMps, @Mfps);
-  C.Define(&006500, &177700, capMmu, @Mfpi);
-  C.Define(&006600, &177700, capMmu, @Mtpi);
-  C.Define(&106500, &177700, capMmu, @Mfpd);
-  C.Define(&106600, &177700, capMmu, @Mtpd);
+  C.Define(&000000, &177777, @Halt_);
+  C.Define(&000001, &177777, @Wait);
+  C.Define(&000002, &177777, @Rti);
+  C.Define(&000003, &177777, @Bpt);
+  C.Define(&000004, &177777, @Iot);
+  C.Define(&000005, &177777, @Reset_);
+  C.Define(&000006, &177777, @Rtt);
+  C.Define(&000240, &177740, @ConditionCodes);
+  C.Define(&106400, &177700, @Mtps);
+  C.Define(&106700, &177700, @Mfps);
 end;
 
 end.

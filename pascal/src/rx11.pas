@@ -6,9 +6,7 @@
 
   There is no DMA. The program moves every byte through RXDB, one at a time, into
   or out of the controller's sector buffer; READ and WRITE move the buffer from or
-  to the diskette.
-
-  Counterpart of pdp11/devices/rx11.py. }
+  to the diskette. }
 unit Rx11;
 
 {$mode objfpc}{$H+}
@@ -51,6 +49,10 @@ type
     procedure GetRequests(var Requests: TInterruptRequests); override;
     procedure State(Archive: TStateArchive); override;
     function MediaDescription: string; override;
+    { Another diskette in a drive, or none (nil). The controller is told nothing, as in
+      the real one: it finds out when it next reads or writes. }
+    procedure ChangeDiskette(DriveNumber: integer; Image: TDiskImage);
+    function Diskette(DriveNumber: integer): TDiskImage;
     property BootImage: TDiskImage read FImages[0];
   end;
 
@@ -253,8 +255,13 @@ begin
     rxInitDone:
       begin
         FTracks[0] := 1;
-        FBuffer := DriveImage.ReadSector(RX01_SECTORS_PER_TRACK);
-        Finish(ES_INIT_DONE, 0);
+        if DriveImage = nil then           { it has just been taken out }
+          Finish(0, ERROR_NO_DISK)
+        else
+        begin
+          FBuffer := DriveImage.ReadSector(RX01_SECTORS_PER_TRACK);
+          Finish(ES_INIT_DONE, 0);
+        end;
       end;
   end;
 end;
@@ -333,6 +340,17 @@ begin
       Paths[i] := FImages[i].Path;
   end;
   Archive.RemarkList('image_paths', Paths);
+end;
+
+procedure TRx11.ChangeDiskette(DriveNumber: integer; Image: TDiskImage);
+begin
+  FImages[DriveNumber].Free;
+  FImages[DriveNumber] := Image;
+end;
+
+function TRx11.Diskette(DriveNumber: integer): TDiskImage;
+begin
+  Result := FImages[DriveNumber];
 end;
 
 function TRx11.MediaDescription: string;

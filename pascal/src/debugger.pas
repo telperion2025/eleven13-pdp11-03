@@ -6,9 +6,7 @@
     r             registers            m   memory management
     i             interrupts           d   devices
     c             disks                p   counters
-    S <file>      write a snapshot     ?   help
-
-  Counterpart of pdp11/control/debugger.py. }
+    S <file>      write a snapshot     ?   help }
 unit Debugger;
 
 {$mode objfpc}{$H+}
@@ -39,7 +37,6 @@ type
     procedure ToggleWatchpoint(const Text: string);
     procedure SingleSteps(Count: longint);
     procedure ShowRegisters;
-    procedure ShowMmu;
     procedure ShowInterrupts;
     procedure ShowDevices;
     procedure ShowMedia;
@@ -58,7 +55,7 @@ function CrashDump(Machine: TMachine; const Reason: string): string;
 
 implementation
 
-uses CpuState, Cpu, Bus, Board, Mmu, Disassembler, Snapshot, EmuErrors;
+uses CpuState, Cpu, Bus, Board, Disassembler, Snapshot, EmuErrors;
 
 constructor TDebugger.Create(AMachine: TMachine; AHost: THostConsole);
 begin
@@ -72,7 +69,7 @@ end;
 function TDebugger.Peek(Address: longint): longint;
 begin
   try
-    Result := FMachine.Board.ExamineWord(Address);
+    Result := FMachine.Board.ReadWord(Address);
   except
     on EBusAbort do
       Result := -1;
@@ -141,7 +138,7 @@ begin
       exit;
     Address := FMachine.Board.State.R[PC];
     try
-      Opcode := FMachine.Board.ExamineWord(Address, true);
+      Opcode := FMachine.Board.ReadWord(Address);
     except
       on EBusAbort do
         Opcode := 0;
@@ -240,7 +237,6 @@ begin
           SingleSteps(Count);
       end;
     'r': ShowRegisters;
-    'm': ShowMmu;
     'i': ShowInterrupts;
     'd': ShowDevices;
     'c': ShowMedia;
@@ -261,7 +257,7 @@ begin
         PrintLine('commands (addresses and numbers are octal):');
         PrintLine('  <address>/ examine   <address>\ deposit   G [address] go   P proceed   Q quit');
         PrintLine('  b [address] breakpoint   w [address] watchpoint   s [n] single steps');
-        PrintLine('  r registers   m memory management   i interrupts   d devices   c disks');
+        PrintLine('  r registers   i interrupts   d devices   c disks');
         PrintLine('  p counters   S <file> snapshot   ? help');
       end;
   else
@@ -296,39 +292,8 @@ begin
       Text := '-';
     PrintLine(Format('PSW %s (priority %d) flags %s  halted=%s waiting=%s', [OctStr(Psw, 6),
       Psw shr 5 and 7, Text, BoolToStr(Halted, 'yes', 'no'), BoolToStr(Waiting, 'yes', 'no')]));
-    if Banked then
-      PrintLine(Format('stack pointers of the other modes, K/S/U: %s %s %s',
-        [OctStr(Sps[0], 6), OctStr(Sps[1], 6), OctStr(Sps[3], 6)]));
   end;
   PrintLine(Format('cycle %d', [FMachine.Clock.Cycle]));
-end;
-
-procedure TDebugger.ShowMmu;
-const
-  Names: array[0..5] of string = ('K I', 'K D', 'S I', 'S D', 'U I', 'U D');
-  First: array[0..5] of longint = (0, 8, 16, 24, 48, 56);
-var
-  i, Page: integer;
-  Text: string;
-begin
-  if FMachine.Board.Mmu = nil then
-  begin
-    PrintLine('this machine has no memory management');
-    exit;
-  end;
-  with FMachine.Board.Mmu do
-  begin
-    PrintLine(Format('MMR0=%s MMR1=%s MMR2=%s MMR3=%s', [OctStr(Registers.Mmr0, 6),
-      OctStr(Mmr1, 6), OctStr(Mmr2, 6), OctStr(Registers.Mmr3, 6)]));
-    for i := 0 to high(Names) do
-    begin
-      Text := '  ' + Names[i] + ' PAR/PDR:';
-      for Page := First[i] to First[i] + 7 do
-        Text := Text + Format(' %s/%s', [OctStr(Registers.Par[Page], 6),
-          OctStr(Registers.Pdr[Page], 6)]);
-      PrintLine(Text);
-    end;
-  end;
 end;
 
 function RequestText(Device: TBusDevice): string;

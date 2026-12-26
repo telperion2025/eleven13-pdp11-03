@@ -1,0 +1,62 @@
+# On Linux and macOS: builds the emulator, compares it with the version of eleven13 that it was
+# last brought up to, and runs RT-11, the floppies in the box and the windows.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                # the version of eleven13 is in a commit message
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Free Pascal, and a screen to test on (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fpc xvfb
+      - name: Install Free Pascal (macOS)
+        if: runner.os == 'macOS'
+        run: brew install fpc
+      - name: Build
+        run: make -C pascal all test-tools
+      - name: Get eleven13 to compare with
+        run: |
+          version=$(git log -1 --format=%B --grep='^Eleven13-commit: ' | sed -n 's/^Eleven13-commit: //p')
+          git init -q ../eleven13
+          git -C ../eleven13 fetch -q --depth 1 https://github.com/telperion2025/eleven13 "$version"
+          git -C ../eleven13 checkout -q FETCH_HEAD
+          make -C ../eleven13/pascal test-tools
+      - run: uv sync --extra dev
+      - run: uv run ruff check .
+      - run: uv run mypy pdp11
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -s '-screen 0 1440x900x24' uv run pytest -rs
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: uv run pytest -rs
+      - name: The app opens the machine (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          open PDP-11-03.app
+          sleep 20
+          cat ~/Library/Logs/pdp11-03.log
+          pgrep -fl bin/pdp11-03
+          screencapture -x desk.png || true
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: desk
+          path: desk.png
+          if-no-files-found: ignore

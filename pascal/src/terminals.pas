@@ -5,10 +5,7 @@
   one exception is Ctrl-E, the BREAK key: it stops the PDP-11.
 
   TTerminal and its descendants stand between the console's serial line and the
-  host. The PDP-11's terminals are 7-bit devices, and so are these.
-
-  Counterpart of pdp11/graphics/ (terminal.py, vt100.py, la36.py,
-  render_backend.py). }
+  host. The PDP-11's terminals are 7-bit devices, and so are these. }
 unit Terminals;
 
 {$mode objfpc}{$H+}
@@ -22,6 +19,8 @@ const
   KEY_BREAK = 5;         { Ctrl-E }
 
 type
+  TOtherInputEvent = procedure of object;
+
   THostConsole = class
   private
     FInput: array[0..16383] of byte;      { ring }
@@ -31,6 +30,8 @@ type
     FIsTty: boolean;
     FOutput: array[0..4095] of byte;
     FOutputCount: integer;
+    FOtherInput: longint;
+    FOnOtherInput: TOtherInputEvent;
     procedure Fill(TimeoutMs: integer);
   public
     constructor Create;
@@ -43,6 +44,9 @@ type
     procedure Flush;
     { Sleep, but only until a key is pressed. }
     procedure Sleep(Milliseconds: integer);
+    { While it waits for a key, also look at this file handle, and call Handler when there
+      is something to read. For the front panel. }
+    procedure ListenTo(Handle: longint; Handler: TOtherInputEvent);
     { BREAK has been pressed since the last call. }
     function BreakPressed: boolean;
     { The terminal has gone: its window was closed. }
@@ -159,6 +163,7 @@ end;
 
 constructor THostConsole.Create;
 begin
+  FOtherInput := -1;
   FIsTty := IsATTY(0) = 1;
   if FIsTty then
     SetRawMode;
@@ -177,17 +182,27 @@ var
   Ready: TFDSet;
   Buffer: array[0..255] of byte;
   Count, i: integer;
-  Status: longint;
+  Status, Highest: longint;
 begin
   if FEof or (FCount > high(FInput) - high(Buffer)) then
     exit;
   fpFD_ZERO(Ready);
   fpFD_SET(0, Ready);
+  Highest := 0;
+  if FOtherInput >= 0 then
+  begin
+    fpFD_SET(FOtherInput, Ready);
+    Highest := FOtherInput;
+  end;
   if TimeoutMs < 0 then
-    Status := fpSelect(1, @Ready, nil, nil, ptimeval(nil))
+    Status := fpSelect(Highest + 1, @Ready, nil, nil, ptimeval(nil))
   else
-    Status := fpSelect(1, @Ready, nil, nil, TimeoutMs);
+    Status := fpSelect(Highest + 1, @Ready, nil, nil, TimeoutMs);
   if Status <= 0 then
+    exit;
+  if (FOtherInput >= 0) and (fpFD_ISSET(FOtherInput, Ready) = 1) then
+    FOnOtherInput();
+  if fpFD_ISSET(0, Ready) <> 1 then
     exit;
   Count := fpRead(0, Buffer, sizeof(Buffer));
   if Count <= 0 then
@@ -256,6 +271,12 @@ begin
     SysUtils.Sleep(Milliseconds)
   else
     Fill(Milliseconds);
+end;
+
+procedure THostConsole.ListenTo(Handle: longint; Handler: TOtherInputEvent);
+begin
+  FOtherInput := Handle;
+  FOnOtherInput := Handler;
 end;
 
 function THostConsole.HungUp: boolean;

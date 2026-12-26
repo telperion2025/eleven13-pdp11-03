@@ -1,0 +1,42 @@
+#!/bin/sh
+# Brings the changes that were made in eleven13 into this repository.
+#
+#   tools/carry-across ELEVEN13 [COMMIT]
+#
+# ELEVEN13 is a checkout of eleven13, and COMMIT what to take from it (its HEAD if not
+# given). The files in tools/shared-files are recorded as they are there, on top of the last
+# time, and git merges that into the current branch. What was cut away or changed here
+# stays so, unless eleven13 changed the same lines: then git asks, as in any merge.
+set -eu
+
+[ $# -ge 1 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2; }
+source=$(git -C "$1" rev-parse --absolute-git-dir)
+commit=$(git --git-dir="$source" rev-parse --verify "${2:-HEAD}^{commit}")
+cd "$(git rev-parse --show-toplevel)"
+last=$(git log -1 --format=%H --grep='^Eleven13-commit: ' 2>/dev/null || true)
+
+git fetch --quiet --no-tags "$source" "$commit"
+index=$(git rev-parse --absolute-git-dir)/carry-across
+trap 'rm -f "$index"' EXIT
+rm -f "$index"
+while IFS= read -r path; do
+    case $path in
+        '' | '#'*) ;;
+        !*) GIT_INDEX_FILE=$index git rm --cached --quiet -- "${path#!}" ;;
+        *) git ls-tree -r "$commit" -- "$path" | GIT_INDEX_FILE=$index git update-index --index-info ;;
+    esac
+done <tools/shared-files
+tree=$(GIT_INDEX_FILE=$index git write-tree)
+
+if [ -n "$last" ] && [ "$(git rev-parse "$last^{tree}")" = "$tree" ]; then
+    echo "Nothing has changed in the shared files."
+    exit 0
+fi
+import=$(git commit-tree "$tree" ${last:+-p "$last"} -m "Take the shared files from eleven13
+
+Eleven13-commit: $commit")
+if [ -n "$last" ]; then
+    git merge --no-edit -m "Carry across eleven13 at $(git rev-parse --short "$commit")" "$import"
+else
+    git reset --hard "$import"
+fi

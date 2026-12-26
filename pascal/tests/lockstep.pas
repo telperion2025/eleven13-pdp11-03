@@ -1,6 +1,6 @@
-{ For pdp11/tests/test_pascal_port.py, which compares this emulator with the Python version.
+{ For pdp11/tests/test_same_as_eleven13.py, which compares this emulator with eleven13.
 
-  The command line is that of eleven13. Each input line is a number of instructions and a
+  The command line is that of pdp1103. Each input line is a number of instructions and a
   machine state, as in the core of a snapshot. The answer is one line with the state after
   those instructions. The console is not connected. }
 program lockstep;

@@ -1,11 +1,10 @@
 """
 The Tektronix 4010: what it stores and sends (graphics/tek4010.py), its line to the
-emulator (serial_line.Line), --console raw, and the demonstration disk.
+emulator (serial_line.Line), and the demonstration disk.
 """
 
 from __future__ import annotations
 
-import shutil
 import sys
 import time
 import xml.etree.ElementTree as ElementTree
@@ -14,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from pdp11.control.front_panel import ODT
 from pdp11.graphics.tek4010 import (
     ALPHA,
     ERASE_TIME,
@@ -27,14 +25,10 @@ from pdp11.graphics.tek4010 import (
     glyph_runs,
     hard_copy,
 )
-from pdp11.graphics.terminal import RawTerminal
-from pdp11.main import build_arg_parser, make_terminal
 from pdp11.serial_line import Line
-from pdp11.tests.test_console import FakeBackend, make_board
 
 REPOSITORY = Path(__file__).parents[2]
 DEMO = REPOSITORY / "demos" / "tek4010"
-RAW = [sys.executable, "-m", "pdp11.main", "--console", "raw"]
 
 
 @pytest.fixture
@@ -192,95 +186,6 @@ def test_the_line_passes_every_character_both_ways() -> None:
     assert received == data
     line.close()
     assert line.wait() == 0
-
-
-def test_console_raw_passes_nul_and_del() -> None:
-    backend = FakeBackend()
-    terminal = make_terminal("raw", backend)
-    for byte in (0, 0o177, 0o35):
-        terminal.write(byte)
-    assert backend.output == [0, 0o177, 0o35]
-
-
-def test_odt_echoes_on_a_raw_terminal() -> None:
-    board, _ = make_board()
-    backend = FakeBackend(b"2001\x7f/\rQ\r")
-    assert ODT(board, RawTerminal(backend)).run() == "quit"
-    assert backend.text() == "@2001\b/\r\n000200/ 000000\r\n@Q\r\n"
-
-
-def test_break_and_hanging_up_stop_the_emulator(tmp_path: Path) -> None:
-    line = Line([*RAW, "--machine", "11/20", "--save", str(tmp_path / "snapshot")])
-    output = bytearray()
-
-    def prompt() -> bool:
-        output.extend(line.receive(1000))
-        return output.endswith(b"@")
-
-    wait_for(prompt)                         # it halts at 0
-    time.sleep(0.3)
-    assert line.receive(1000) == b""         # and waits there
-    line.close()
-    assert line.wait(20) == 0
-    assert (tmp_path / "snapshot").exists()
-
-
-def test_options() -> None:
-    args = build_arg_parser().parse_args(["--machine", "11/03", "--console", "4010"])
-    assert (args.console, args.baud, args.line2) == ("4010", None, None)
-
-
-# -- the demonstration ---------------------------------------------------------------
-
-@pytest.mark.slow
-def test_demonstration_on_an_1103(tmp_path: Path) -> None:
-    for name, image in (("system", REPOSITORY / "images" / "RTV4RK.00"),
-                        ("demo", DEMO / "tekdem.rx01")):
-        shutil.copyfile(image, tmp_path / name)
-    line = Line([*RAW, "--machine", "11/03", "--rk", str(tmp_path / "system"),
-                 "--disk", str(tmp_path / "demo"), "--boot", "rk"])
-    tube = Tek4010(line.send)
-    written = bytearray()
-
-    def run_until(condition: Callable[[], bool]) -> None:
-        def ready() -> bool:
-            data = line.receive(4096)
-            feed(tube, data)
-            written.extend(data.replace(b"\0", b""))
-            assert line.open
-            return condition()
-        wait_for(ready, 60)
-
-    def type_in(text: str) -> None:
-        written.clear()
-        for character in text:
-            tube.key(ord(character))
-
-    try:
-        run_until(lambda: written.endswith(b"D 56=0\r\n\r\n."))
-        type_in("RUN DX0:TEKDEM\r")
-        run_until(lambda: written.endswith(b"WHICH? "))
-        type_in("1")
-        run_until(lambda: written.endswith(b"MENU"))
-        vectors = [mark for mark in tube.stored if isinstance(mark, Vector)]
-        assert vectors[0] == Vector(100, 700, 100, 80)       # the axes
-        assert vectors[1] == Vector(100, 390, 980, 390)
-        solid = {(v.x0, v.x1) for v in vectors}              # the wave has no gaps
-        assert all((x, x + 4) in solid for x in range(100, 980, 4))
-        assert max(v.y0 for v in vectors[21:]) == 660
-        assert 120 <= min(v.y1 for v in vectors[21:]) < 135
-
-        type_in(" 4")                                        # the crosshair
-        points = [(200, 200), (400, 500), (1023, 31)]
-        for x, y in points:
-            run_until(lambda: tube.mode == GIN)
-            tube.move_crosshair(x, y)
-            tube.key(ord(" "))
-        run_until(lambda: tube.mode == GIN)
-        assert [mark for mark in tube.stored if isinstance(mark, Vector)] == [
-            Vector(200, 200, 200, 200), Vector(200, 200, 400, 500), Vector(400, 500, 1023, 31)]
-    finally:
-        line.close()
 
 
 def test_demonstration_disk_holds_the_source() -> None:

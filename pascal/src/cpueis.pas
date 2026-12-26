@@ -2,9 +2,7 @@
   floating instruction set of the 11/03 (FADD, FSUB, FMUL, FDIV).
 
   Results in a register pair have the high word in the lower register. With an odd
-  register only the low word is kept.
-
-  Counterpart of pdp11/cpu/instructions/eis.py. }
+  register only the low word is kept. }
 unit CpuEis;
 
 {$mode objfpc}{$H+}
@@ -17,7 +15,7 @@ procedure DefineEisInstructions(C: TCpu);
 
 implementation
 
-uses Profiles, Bus, CpuState, FloatArith;
+uses Bus, CpuState, FloatArith;
 
 procedure SetCodes(C: TCpu; Negative, Zero, Overflow, Carry: boolean);
 begin
@@ -158,8 +156,6 @@ begin
   Spec := C.Op and &77;
   Source := C.State.R[RegisterField(C)];
   Address := C.OperandAddress(Spec, false);
-  if C.Profile.LateRegisterSource then
-    Source := C.State.R[RegisterField(C)];
   Value := C.ReadForUpdate(Spec, Address, false) xor Source;
   SetCodes(C, Value and &100000 <> 0, Value = 0, false, C.State.Psw and PSW_C <> 0);
   C.WriteUpdated(Spec, Address, Value, false);
@@ -196,30 +192,23 @@ end;
 procedure Fis(C: TCpu);
 var
   Reg, Base, i, Overflow: longint;
-  ISpace: boolean;
   Numbers: array[0..1] of qword;       { source, accumulator }
   Value: qword;
   Fp: TFloatUnit;
 begin
-  if not C.Profile.HasFis then
-  begin
-    C.RequestTrap(TRAP_ILL);
-    exit;
-  end;
   Reg := C.Op and 7;
-  ISpace := Reg = PC;
   Base := C.State.R[Reg];
   if C.Op and &740 <> 0 then             { not defined, but the 11/03 still reads (r) }
   begin
-    C.Board.ReadWord(Base, ISpace);
+    C.Board.ReadWord(Base);
     C.RequestTrap(TRAP_ILL);
     exit;
   end;
   for i := 0 to 1 do
   begin
-    Numbers[i] := qword(C.Board.ReadWord((Base + 4 * i) and &177777, ISpace)) shl 48;
+    Numbers[i] := qword(C.Board.ReadWord((Base + 4 * i) and &177777)) shl 48;
     Numbers[i] := Numbers[i]
-      or qword(C.Board.ReadWord((Base + 4 * i + 2) and &177777, ISpace)) shl 32;
+      or qword(C.Board.ReadWord((Base + 4 * i + 2) and &177777)) shl 32;
     if (Numbers[i] shr 55) = &400 then
       Numbers[i] := 0;                   { -0 counts as 0 }
   end;
@@ -246,22 +235,22 @@ begin
     SetCodes(C, Fp.Fec = FEC_UNFLO, false, true, false);
     exit;                                { the floating-point unit has asked for the trap }
   end;
-  C.Board.WriteWord((Base + 4) and &177777, Value shr 48, ISpace);
-  C.Board.WriteWord((Base + 6) and &177777, Value shr 32 and &177777, ISpace);
+  C.Board.WriteWord((Base + 4) and &177777, Value shr 48);
+  C.Board.WriteWord((Base + 6) and &177777, Value shr 32 and &177777);
   C.State.R[Reg] := (Base + 4) and &177777;
   SetCodes(C, Value shr 63 <> 0, Value shr 32 = 0, false, false);
 end;
 
 procedure DefineEisInstructions(C: TCpu);
 begin
-  C.Define(&070000, &177000, capEis, @Mul);
-  C.Define(&071000, &177000, capEis, @Div_);
-  C.Define(&072000, &177000, capEis, @Ash);
-  C.Define(&073000, &177000, capEis, @Ashc);
-  C.Define(&074000, &177000, capEis, @Xor_);
-  C.Define(&075000, &177000, capEis, @Fis);
-  C.Define(&077000, &177000, capEis, @Sob);
-  C.Define(&006700, &177700, capEis, @Sxt);
+  C.Define(&070000, &177000, @Mul);
+  C.Define(&071000, &177000, @Div_);
+  C.Define(&072000, &177000, @Ash);
+  C.Define(&073000, &177000, @Ashc);
+  C.Define(&074000, &177000, @Xor_);
+  C.Define(&075000, &177000, @Fis);
+  C.Define(&077000, &177000, @Sob);
+  C.Define(&006700, &177700, @Sxt);
 end;
 
 end.

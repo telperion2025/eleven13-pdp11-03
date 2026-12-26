@@ -1,17 +1,15 @@
-{ eleven13: a DEC PDP-11/03, 11/20, 11/70 and 11/94 emulator.
+{ pdp1103: a DEC PDP-11/03 emulator.
 
   This program parses the command line, puts the machine together, and runs it. When the
   PDP-11 halts, or Ctrl-E is pressed, the console monitor or the debugger takes over.
-  Only here does the host's time matter: the machine itself counts bus cycles.
-
-  Counterpart of pdp11/main.py. }
-program eleven13;
+  Only here does the host's time matter: the machine itself counts bus cycles. }
+program pdp1103;
 
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, EmuErrors, Options, Terminals, SystemClock, Machine, BootLoader, Snapshot, Monitor,
-  Debugger;
+  SysUtils, EmuErrors, Options, Terminals, SystemClock, Board, Machine, BootLoader, Snapshot, Monitor,
+  Debugger, Panel;
 
 const
   { Instructions between two looks at the keyboard }
@@ -21,9 +19,9 @@ const
   { When the PDP-11 waits and only its clocks run, a cycle lasts one microsecond, which makes
     its line clock tick 60 times a second. }
   IDLE_CYCLES_PER_MS = 1000;
-  { --throttle: 150 ns for each cycle }
-  THROTTLE_CYCLES_PER_MS = 1000 / 0.150;
-  THROTTLE_ROUND_CYCLES = 30000;
+  { --throttle: the same when it computes. MOV R1,R2 is 4 cycles, and a real 11/03 needs
+    3.5 microseconds for it. }
+  THROTTLE_ROUND_CYCLES = 5000;
 
 type
   { Lets PDP-11 time pass no faster than real time. }
@@ -55,7 +53,8 @@ begin
 end;
 
 { Run until the user quits. }
-procedure RunMachine(Machine: TMachine; Host: THostConsole; const Options: TOptions);
+procedure RunMachine(Machine: TMachine; Host: THostConsole; Panel: TPanel;
+  const Options: TOptions);
 var
   Shell: TMonitor;
   Debug: TDebugger;
@@ -76,34 +75,41 @@ begin
     Machine.Clock.Schedule(Options.PowerFail, Machine.Cpu, evPowerFail);
   if Options.PowerRestore >= 0 then
     Machine.Clock.Schedule(Options.PowerRestore, Machine.Cpu, evPowerFail);
-  if not Options.MaxSpeed and not Options.Throttle then
+  if not Options.MaxSpeed then
     Machine.Cpu.IdleLimit := 2 * IDLE_CYCLES_PER_MS;
   StartTime := GetTickCount64;
+  Panel.Poll;
+  if Panel.Halt then
+    Machine.Board.State.Halted := true;
   repeat
     while not Machine.Board.State.Halted do
     begin
       StartCycle := Machine.Clock.Cycle;
       StopCycle := high(int64);
-      if Options.Throttle then
+      if Panel.RealSpeed then
         StopCycle := StartCycle + THROTTLE_ROUND_CYCLES;
       if Debug = nil then
         Machine.Cpu.Run(STEPS_PER_ROUND, StopCycle)
       else if not Debug.RunSupervised(DEBUG_STEPS_PER_ROUND) then
         Machine.Board.State.Halted := true;
-      if Options.Throttle then
-        Pacer.Pass((Machine.Clock.Cycle - StartCycle) / THROTTLE_CYCLES_PER_MS)
+      if Panel.RealSpeed then
+        Pacer.Pass((Machine.Clock.Cycle - StartCycle) / IDLE_CYCLES_PER_MS)
       else if Machine.Cpu.IdleCycles >= Machine.Cpu.IdleLimit then
-      begin
         Pacer.Pass(Machine.Cpu.IdleCycles / IDLE_CYCLES_PER_MS);
+      if Panel.RealSpeed or (Machine.Cpu.IdleCycles >= Machine.Cpu.IdleLimit) then
         Machine.Cpu.IdleCycles := 0;
-      end;
       Host.Flush;
-      if Host.BreakPressed or Host.HungUp then
+      Panel.Poll;
+      Panel.Report(true);
+      if Host.BreakPressed or Host.HungUp or Panel.Halt then
         Machine.Board.State.Halted := true;
     end;
+    Panel.Report(false);
     if Host.HungUp or (Shell.Run = mrQuit) then
       break;
     Machine.Board.State.Halted := false;
+    if Panel.Halt then
+      Machine.Cpu.Step;           { P with the switch on HALT: one instruction }
   until false;
   if Debug <> nil then
     Debug.ReportPerformance((GetTickCount64 - StartTime) / 1000);
@@ -113,6 +119,20 @@ begin
   Shell.Free;
 end;
 
+{ Without --boot: from the first drive that has a disk. An 11/03 without a boot PROM starts
+  in the console monitor. }
+procedure Start(Board: TSystemBoard; const Options: TOptions);
+begin
+  if Options.Rk <> nil then
+    BootFrom(Board, 'rk')
+  else if Options.Rl <> nil then
+    BootFrom(Board, 'rl')
+  else if (Options.Rx <> nil) and (Options.Rx[0] <> '') then
+    BootFrom(Board, 'rx')
+  else
+    Board.State.Halted := true;
+end;
+
 { The exit code }
 function Main: integer;
 var
@@ -120,6 +140,7 @@ var
   Host: THostConsole;
   Terminal: TTerminal;
   Machine: TMachine;
+  Panel: TPanel;
 begin
   Host := nil;
   Machine := nil;
@@ -141,11 +162,17 @@ begin
         Terminal := TTerminal.Create(Host);
       end;
       Machine := TMachine.Create(Options, Terminal);
+      Panel := TPanel.Create(Machine, Options.Panel);
+      Panel.RealSpeed := Options.Throttle;
+      if Panel.Handle >= 0 then
+        Host.ListenTo(Panel.Handle, @Panel.Poll);
       if Options.Restore <> '' then
         RestoreSnapshot(Machine, Options.Restore)
       else if Options.Boot <> '' then
-        BootFrom(Machine.Board, Options.Boot);
-      RunMachine(Machine, Host, Options);
+        BootFrom(Machine.Board, Options.Boot)
+      else if Options.BootRom = '' then
+        Start(Machine.Board, Options);
+      RunMachine(Machine, Host, Panel, Options);
     except
       on E: EUserError do
       begin

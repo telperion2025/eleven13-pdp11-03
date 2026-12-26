@@ -1,6 +1,6 @@
 { The processor: fetch, decode and execute, operand addressing, traps and
-  interrupts. The instructions are in the units CpuBase, CpuEis, CpuFloat and
-  CpuCommercial, which unit InstructionSet puts together.
+  interrupts. The instructions are in the units CpuBase and CpuEis, which unit
+  InstructionSet puts together.
 
   Decoding is a table with one handler for each of the 65536 opcodes. Every
   instruction costs a few bus cycles plus one for each word or byte it moves.
@@ -8,21 +8,16 @@
   An access that fails raises EBusAbort. That stops the instruction where it is;
   Run catches the exception and takes the trap that it asks for. A trap
   instruction only sets a bit in State.TrapRequests, and the most important
-  request is taken when the instruction is over.
-
-  Counterpart of pdp11/cpu/core.py, traps.py, trap_requests.py and interrupts.py. }
+  request is taken when the instruction is over. }
 unit Cpu;
 
 {$mode objfpc}{$H+}{$modeswitch advancedrecords}
 
 interface
 
-uses Profiles, SystemClock, Bus, CpuState, Board;
+uses SystemClock, Bus, CpuState, Board;
 
 const
-  STACK_YELLOW = &400;        { kernel stack limit without a stack limit register }
-  STACK_RED    = &340;
-
   OP_TRACE_LENGTH = 8;
 
 type
@@ -39,20 +34,17 @@ type
     FOpCount: int64;
     procedure ServiceInterrupt;
     procedure TakeRequestedTrap;
-    procedure EnterVector(Vector: longint; LimitStack: boolean);
+    procedure EnterVector(Vector: longint);
     procedure Execute;
     procedure FinishInstruction; inline;
     procedure Wait(StopCycle: int64);
-    procedure Abort(Error: EBusAbort);
   public
     Board: TSystemBoard;
     State: TCpuState;
     Clock: TSystemClock;
-    Profile: TMachineProfile;
     Op: longint;                 { the instruction being executed }
     OpAddress: longint;          { and its address }
-    { WAIT may skip the clock to the next event. Off, it takes one cycle at a time,
-      as the Python version does. }
+    { WAIT may skip the clock to the next event. Off, it takes one cycle at a time. }
     FastWait: boolean;
     { Cycles spent waiting while nothing but clocks and the console was active.
       Run stops when there are IdleLimit of them; the caller resets the count. }
@@ -62,9 +54,8 @@ type
     constructor Create(ABoard: TSystemBoard);
 
     { Give the opcodes with (opcode and Mask) = Pattern to Handler. Where two
-      definitions overlap, the one with the longer mask wins. Without the
-      capability the opcodes are reserved. }
-    procedure Define(Pattern, Mask: longint; Cap: TCpuCap; Handler: TInstruction);
+      definitions overlap, the one with the longer mask wins. The rest are reserved. }
+    procedure Define(Pattern, Mask: longint; Handler: TInstruction);
 
     { Execute up to MaxSteps instructions. Stops when the CPU halts and when the
       clock reaches StopCycle. }
@@ -85,22 +76,13 @@ type
     procedure WriteUpdated(Spec, Address, Value: longint; IsByte: boolean); inline;
     procedure PushWord(Value: longint);
     function PopWord: longint;
-    { SP has gone down: apply the kernel stack limit. May raise EBusAbort. }
-    procedure CheckStack(StackPointer: longint);
 
     { The opcodes that were executed last, the newest one last }
     function RecentOp(Index: integer): longint;
     function RecentOpCount: integer;
   end;
 
-{ Operand specifiers (R7), (R7)+ and -(R7): the operand is part of the instruction
-  stream, so that machines with split spaces take it from I space. }
-function InIStream(Spec: longint): boolean; inline;
-
 implementation
-
-const
-  VECTOR_PIRQ = &240;
 
 type
   TTrapEntry = record
@@ -127,11 +109,6 @@ const
     (Vector: &024; Clears: TRAP_PWRFL),
     (Vector: &244; Clears: TRAP_FPE));
 
-function InIStream(Spec: longint): boolean;
-begin
-  Result := (Spec = &27) or (Spec = &17) or (Spec = &47);
-end;
-
 procedure Reserved(C: TCpu);
 begin
   C.RequestTrap(TRAP_ILL);
@@ -144,19 +121,16 @@ begin
   Board := ABoard;
   State := Board.State;
   Clock := Board.Clock;
-  Profile := Board.Profile;
   FastWait := true;
   IdleLimit := high(int64);
   for i := 0 to high(FHandlers) do
     FHandlers[i] := @Reserved;
 end;
 
-procedure TCpu.Define(Pattern, Mask: longint; Cap: TCpuCap; Handler: TInstruction);
+procedure TCpu.Define(Pattern, Mask: longint; Handler: TInstruction);
 var
   i, Bits: longint;
 begin
-  if not (Cap in Profile.Caps) then
-    Handler := @Reserved;
   Bits := PopCnt(longword(Mask));
   for i := 0 to high(FHandlers) do
     if (i and Mask = Pattern) and (Bits > FSpecificity[i]) then
@@ -171,8 +145,6 @@ end;
 procedure TCpu.Execute;
 begin
   OpAddress := State.R[PC];
-  State.InstructionPc := OpAddress;
-  State.RegisterChanges := 0;
   FTracing := State.Psw and PSW_T <> 0;
   FCost := 3;
   Op := Board.FetchWord(OpAddress);
@@ -240,8 +212,7 @@ begin
         begin
           if Backplane.Changed then
             Backplane.UpdateGrant;
-          if (Backplane.GrantLevel > State.Psw shr 5 and 7)
-            or (State.Pirq shr 5 and 7 > State.Psw shr 5 and 7) then
+          if Backplane.GrantLevel > State.Psw shr 5 and 7 then
           begin
             FCost := 3;
             ServiceInterrupt;
@@ -261,7 +232,7 @@ begin
       { Only Execute lets one through. }
       on E: EBusAbort do
       begin
-        Abort(E);
+        RequestTrap(E.Request);
         FinishInstruction;
         Clock.Advance(FCost + Board.CyclesUsed);
       end;
@@ -297,26 +268,10 @@ begin
   State.TrapRequests := State.TrapRequests or Request;
 end;
 
-procedure TCpu.Abort(Error: EBusAbort);
-begin
-  RequestTrap(Error.Request);
-  State.CpuError := State.CpuError or Error.CpuError;
-end;
-
-{ A program interrupt request goes before a device at the same level, and stays
-  until software clears it. }
 procedure TCpu.ServiceInterrupt;
-var
-  Level: longint;
 begin
-  Level := State.Pirq shr 5 and 7;
-  if (Level > State.Psw shr 5 and 7) and (Level >= Board.Backplane.GrantLevel) then
-    EnterVector(VECTOR_PIRQ, true)
-  else
-  begin
-    Board.Backplane.AcknowledgeGrant;
-    EnterVector(Board.Backplane.GrantVector, true);
-  end;
+  Board.Backplane.AcknowledgeGrant;
+  EnterVector(Board.Backplane.GrantVector);
 end;
 
 procedure TCpu.TakeRequestedTrap;
@@ -325,27 +280,21 @@ var
 begin
   Bit := BsfDWord(State.TrapRequests);
   State.TrapRequests := State.TrapRequests and not Traps[Bit].Clears;
-  EnterVector(Traps[Bit].Vector, (1 shl Bit) and (TRAP_RED or TRAP_YEL) = 0);
+  EnterVector(Traps[Bit].Vector);
 end;
 
-{ The new PC and PSW come from kernel D space; the old PSW and PC go on the stack
-  of the new mode, and the new previous-mode field records the old mode.
-
-  When the vector cannot be read the CPU halts. When the kernel stack cannot be
-  written, the 11/70 and J-11 switch to an emergency stack at 4 and trap through 4;
-  other machines halt. }
-procedure TCpu.EnterVector(Vector: longint; LimitStack: boolean);
+{ When the vector cannot be read, or the stack cannot be written, the CPU halts. }
+procedure TCpu.EnterVector(Vector: longint);
 var
-  OldPc, OldPsw, NewPc, NewPsw, NewMode, StackPointer: longint;
+  NewPc, NewPsw, StackPointer: longint;
 begin
   State.Waiting := false;
-  OldPc := State.R[PC];
-  OldPsw := State.Psw;
-  if Board.Mmu <> nil then
-    Board.Mmu.TrapEntry(Vector);
+  StackPointer := State.R[SP];
   try
-    NewPc := Board.ReadWordMode(Vector, MODE_KERNEL, false);
-    NewPsw := Board.ReadWordMode(Vector + 2, MODE_KERNEL, false);
+    NewPc := Board.ReadWord(Vector);
+    NewPsw := Board.ReadWord(Vector + 2);
+    Board.WriteWord((StackPointer - 2) and &177777, State.Psw);
+    Board.WriteWord((StackPointer - 4) and &177777, State.R[PC]);
   except
     on EBusAbort do
     begin
@@ -353,72 +302,9 @@ begin
       exit;
     end;
   end;
-  NewMode := MODE_KERNEL;
-  if State.Banked then
-    NewMode := NewPsw shr 14;
-  if not State.Banked or (NewMode = State.Mode) then
-    StackPointer := State.R[SP]
-  else
-    StackPointer := State.Sps[NewMode];
-  try
-    Board.WriteWordMode((StackPointer - 2) and &177777, OldPsw, NewMode, false);
-    Board.WriteWordMode((StackPointer - 4) and &177777, OldPc, NewMode, false);
-  except
-    on E: EBusAbort do
-    begin
-      if not State.Banked then
-      begin
-        State.Halted := true;
-        exit;
-      end;
-      Abort(E);
-      if NewMode = MODE_KERNEL then
-      begin
-        RequestTrap(TRAP_RED);
-        State.CpuError := State.CpuError or CPUERR_RED;
-        if State.Mode = MODE_KERNEL then
-          State.R[SP] := 4
-        else
-          State.Sps[MODE_KERNEL] := 4;
-      end;
-      exit;
-    end;
-  end;
-  if State.Banked then
-    NewPsw := (NewPsw and not PSW_PREV) or State.Mode shl 12;
   State.LoadPsw(NewPsw);
   State.R[SP] := (StackPointer - 4) and &177777;
   State.R[PC] := NewPc;
-  if LimitStack and (State.R[SP] < State.StackLimit + STACK_YELLOW) then
-    try
-      CheckStack(State.R[SP]);
-    except
-      on E: EBusAbort do
-      begin
-        Abort(E);
-        exit;
-      end;
-    end;
-  if Board.Mmu <> nil then
-    Board.Mmu.TrapDone;
-end;
-
-{ The kernel stack must stay above the limit. Just below it the instruction
-  completes and then traps (yellow zone). On the 11/70, further down it is aborted
-  and the CPU starts an emergency stack at 4 (red zone). }
-procedure TCpu.CheckStack(StackPointer: longint);
-begin
-  if (StackPointer >= State.StackLimit + STACK_YELLOW) or (State.Mode <> MODE_KERNEL)
-    or (Profile.StackLimit = slNone) then
-    exit;
-  if (Profile.StackLimit = slFixed) or (StackPointer >= State.StackLimit + STACK_RED) then
-  begin
-    RequestTrap(TRAP_YEL);
-    State.CpuError := State.CpuError or CPUERR_YELLOW;
-    exit;
-  end;
-  State.R[SP] := 4;
-  raise EBusAbort.Create(TRAP_RED, CPUERR_RED);
 end;
 
 procedure TCpu.PushWord(Value: longint);
@@ -427,10 +313,7 @@ var
 begin
   StackPointer := (State.R[SP] - 2) and &177777;
   State.R[SP] := StackPointer;
-  State.NoteRegisterChange(SP, -2);
   Board.WriteWord(StackPointer, Value);
-  if StackPointer < State.StackLimit + STACK_YELLOW then
-    CheckStack(StackPointer);
 end;
 
 function TCpu.PopWord: longint;
@@ -462,9 +345,8 @@ begin
           Delta := 1;
         Result := State.R[Reg];
         State.R[Reg] := (Result + Delta) and &177777;
-        State.NoteRegisterChange(Reg, Delta);
         if Spec >= &30 then
-          Result := Board.ReadWord(Result, Reg = PC);
+          Result := Board.ReadWord(Result);
       end;
     4, 5:                                        { -(Rn) and @-(Rn) }
       begin
@@ -473,11 +355,8 @@ begin
           Delta := 1;
         Result := (State.R[Reg] - Delta) and &177777;
         State.R[Reg] := Result;
-        State.NoteRegisterChange(Reg, -Delta);
-        if (Reg = SP) and (Result < State.StackLimit + STACK_YELLOW) then
-          CheckStack(Result);
         if Spec >= &50 then
-          Result := Board.ReadWord(Result, Reg = PC);
+          Result := Board.ReadWord(Result);
       end;
   else                                           { X(Rn) and @X(Rn) }
     Result := State.R[PC];
@@ -498,9 +377,9 @@ begin
       Result := Result and &377;
   end
   else if IsByte then
-    Result := Board.ReadByte(Address, InIStream(Spec))
+    Result := Board.ReadByte(Address)
   else
-    Result := Board.ReadWord(Address, InIStream(Spec));
+    Result := Board.ReadWord(Address);
 end;
 
 procedure TCpu.WriteOperand(Spec, Address, Value: longint; IsByte: boolean);
@@ -512,9 +391,9 @@ begin
     State.R[Spec and 7] := Value;
   end
   else if IsByte then
-    Board.WriteByte(Address, Value, InIStream(Spec))
+    Board.WriteByte(Address, Value)
   else
-    Board.WriteWord(Address, Value, InIStream(Spec));
+    Board.WriteWord(Address, Value);
 end;
 
 function TCpu.ReadForUpdate(Spec, Address: longint; IsByte: boolean): longint;
@@ -526,9 +405,9 @@ begin
       Result := Result and &377;
   end
   else if IsByte then
-    Result := Board.ReadModifyByte(Address, InIStream(Spec))
+    Result := Board.ReadModifyByte(Address)
   else
-    Result := Board.ReadModifyWord(Address, InIStream(Spec));
+    Result := Board.ReadModifyWord(Address);
 end;
 
 procedure TCpu.WriteUpdated(Spec, Address, Value: longint; IsByte: boolean);
@@ -540,9 +419,9 @@ begin
     State.R[Spec and 7] := Value;
   end
   else if IsByte then
-    Board.WriteModifiedByte(Address, Value, InIStream(Spec))
+    Board.WriteModifiedByte(Address, Value)
   else
-    Board.WriteModifiedWord(Address, Value, InIStream(Spec));
+    Board.WriteModifiedWord(Address, Value);
 end;
 
 end.

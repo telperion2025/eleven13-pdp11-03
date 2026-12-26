@@ -1,0 +1,22 @@
+#!/bin/sh
+# Starts the PDP-11/03 without a terminal window. The app has to stay in the folder of the
+# repository; drag it to the Dock to have it at hand.
+
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+log="$HOME/Library/Logs/pdp11-03.log"
+
+tell() {
+    osascript -e 'on run argv' \
+        -e 'display dialog (item 1 of argv) with title "PDP-11/03" buttons {"OK"} default button 1' \
+        -e 'end run' "$1" >/dev/null
+    exit 1
+}
+
+cd "$(dirname "$0")/../../.." || exit 1
+[ -f pdp11/desk.py ] || tell "The app has to stay in the eleven13-pdp11-03 folder. Move it back there, and drag it to the Dock instead."
+command -v uv >/dev/null || tell "The PDP-11/03 needs uv, which brings Python along. Install it from https://docs.astral.sh/uv, and open this again."
+
+mkdir -p "$(dirname "$log")"
+uv run pdp11-03 >"$log" 2>&1 || tell "The PDP-11/03 stopped with an error:
+
+$(tail -n 12 "$log")"

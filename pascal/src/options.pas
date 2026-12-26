@@ -1,4 +1,4 @@
-{ The command line. The options are those of the Python version, except --gui. }
+{ The command line. The window in pdp11/ starts the emulator with these options. }
 unit Options;
 
 {$mode objfpc}{$H+}
@@ -9,14 +9,10 @@ uses SysUtils;
 
 type
   TOptions = record
-    Machine: string;
-    Memory: longint;                         { words; 0: as much as the machine can have }
-    Disk, Rk, Rl, Rp, Tape, Tu, PaperTape: TStringArray;
-    Console, Line2: string;
-    Vt11: boolean;
-    Boot, BootRom: string;
-    Switches: longint;
-    Config: string;
+    Memory: longint;                         { words; 0: as much as there can be }
+    Rx, Rk, Rl: TStringArray;
+    Console, Line2, Panel: string;
+    Boot, BootRom: string;                   { Boot = '': whatever has a disk in it }
     Throttle, MaxSpeed, Debug: boolean;
     Save, Restore: string;
     PowerFail, PowerRestore: int64;          { bus cycles; -1: never }
@@ -25,29 +21,24 @@ type
 
 const
   UsageText =
-    'usage: eleven13 --machine {11/03,11/20,11/70,11/94} [options]'#10#10
-  + 'Disks and tapes (repeat an option for more drives; a missing file is created):'#10
-  + '  --disk IMAGE         RK05, RX01, RP06 or RP07 image, told apart by its size'#10
-  + '  --rk IMAGE           RK05 image of any length up to a full disk'#10
-  + '  --rl IMAGE           RL01 or RL02 image'#10
-  + '  --rp IMAGE           RP04, RP06, RP07, RM03 or RM05 image (11/70)'#10
-  + '  --tape TAP           SIMH .tap magnetic tape on a TM11 or TQK11'#10
-  + '  --tu TAP             .tap or .tpc tape on the 11/70''s TU45 drives'#10
-  + '  --papertape PT       paper tape in the PC11 reader'#10#10
+    'usage: pdp1103 [options]'#10#10
+  + 'Disks (repeat an option for more drives; a missing file is created):'#10
+  + '  --rx IMAGE           RX01 floppy; the first one goes into drive 0. "" leaves it empty'#10
+  + '  --rk IMAGE           RK05 cartridge'#10
+  + '  --rl IMAGE           RL01 or RL02 cartridge'#10#10
   + 'Starting:'#10
-  + '  --boot DEVICE        boot from rx, rk, rl, rp, mt (TM11) or mm (TU45)'#10
-  + '  --bootrom FILE       M9312 boot PROM image: 512 words'#10
-  + '  --memory OCTAL       memory size in words'#10
-  + '  --switches OCTAL     console switches (11/20 and 11/70)'#10
-  + '  --config FILE.json   "memory_words" and "devices" for this run'#10
-  + '  --vt11               add a VT11 vector display processor'#10
-  + '  --console TERMINAL   vt100 (default), vt52, la36, odt, or raw (for a terminal'#10
-  + '                       with a window of its own)'#10
-  + '  --line2 DEVICE       a second serial line at 176500, vector 300, to a terminal device'#10#10
+  + '  --boot DEVICE        boot from rx, rk or rl (default: the first of rk, rl and rx'#10
+  + '                       that has a disk; without one the console monitor starts)'#10
+  + '  --bootrom FILE       boot PROM image, 512 words; it starts at 173000'#10
+  + '  --memory OCTAL       memory size in words (default 70000: 56 KB)'#10
+  + '  --console TERMINAL   vt100 (default), vt52, la36, or raw (for a terminal with a'#10
+  + '                       window of its own)'#10
+  + '  --line2 DEVICE       a second serial line at 176500, vector 300, to a terminal device'#10
+  + '  --panel DEVICE       the front panel''s switches and lamps, for a window'#10#10
   + 'Speed:'#10
   + '  (default)            as fast as possible, but idle time passes in real time'#10
   + '  --maxspeed           as fast as possible, also when the PDP-11 waits'#10
-  + '  --throttle           150 ns for each bus cycle'#10#10
+  + '  --throttle           about as fast as a real 11/03'#10#10
   + 'Debugging and snapshots:'#10
   + '  --debug              breakpoints, single steps and more when the CPU halts'#10
   + '  --save FILE          write a snapshot when the emulator ends'#10
@@ -66,7 +57,7 @@ function TryOctal(const Text: string; out Value: int64): boolean;
 
 implementation
 
-uses Profiles, EmuErrors;
+uses EmuErrors, Board;
 
 function TryOctal(const Text: string; out Value: int64): boolean;
 var
@@ -164,36 +155,29 @@ begin
       Name := copy(Name, 1, Pos('=', Name) - 1);
     end;
     case Name of
-      '--machine': Result.Machine := OneOf('11/03 11/20 11/70 11/94');
       '--memory':
         begin
           Result.Memory := Octal;
-          if (Result.Memory <= 0) or (Result.Memory > &10000000) then
-            raise EUserError.Create('--memory: between 1 and 10000000 words (octal)');
+          if (Result.Memory <= 0) or (Result.Memory > MAX_RAM_WORDS) then
+            raise EUserError.Create('--memory: between 1 and 70000 words (octal)');
         end;
-      '--disk': Append(Result.Disk);
+      '--rx': Append(Result.Rx);
       '--rk': Append(Result.Rk);
       '--rl': Append(Result.Rl);
-      '--rp': Append(Result.Rp);
-      '--tape': Append(Result.Tape);
-      '--tu': Append(Result.Tu);
-      '--papertape': Append(Result.PaperTape);
-      '--console': Result.Console := OneOf('vt100 vt52 la36 odt raw');
+      '--console': Result.Console := OneOf('vt100 vt52 la36 raw');
       '--line2': Result.Line2 := Text;
-      '--boot': Result.Boot := OneOf('rx rk rl rp mt mm');
+      '--panel': Result.Panel := Text;
+      '--boot': Result.Boot := OneOf('rx rk rl');
       '--bootrom': Result.BootRom := Text;
-      '--switches': Result.Switches := Octal and &177777;
-      '--config': Result.Config := Text;
       '--save': Result.Save := Text;
       '--restore': Result.Restore := Text;
       '--powerfail': Result.PowerFail := OptionalOctal(&100000);
       '--powerrestore': Result.PowerRestore := OptionalOctal(&200000);
-      '--vt11', '--throttle', '--maxspeed', '--debug', '--help', '-h':
+      '--throttle', '--maxspeed', '--debug', '--help', '-h':
         begin
           if HasValue then
             raise EUserError.CreateFmt('%s takes no value', [Name]);
           case Name of
-            '--vt11': Result.Vt11 := true;
             '--throttle': Result.Throttle := true;
             '--maxspeed': Result.MaxSpeed := true;
             '--debug': Result.Debug := true;
@@ -201,16 +185,10 @@ begin
             Result.Help := true;
           end;
         end;
-      '--gui':
-        raise EUserError.Create('only the Python version has a window: '
-          + 'uv run python -m pdp11.main --gui');
     else
       raise EUserError.CreateFmt('%s: there is no such option. --help lists them', [Name]);
     end;
   end;
-  if (Result.Machine = '') and not Result.Help then
-    raise EUserError.Create('--machine is needed: 11/03, 11/20, 11/70 or 11/94. '
-      + '--help lists all options');
 end;
 
 end.
