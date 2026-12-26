@@ -17,7 +17,7 @@ Two things follow from that:
 
 ## The version it started from
 
-The commits below, from pull requests that were still open on 26 December 2026. Commit `d31cfe8`, on eleven13's branch `claude/project-thread-v5ilqz`, puts them together.
+The commits below, from pull requests that were still open on 26 December 2026. Commit `d31cfe8`, on eleven13's branch `claude/project-thread-v5ilqz`, puts them together. The next one there, `3b43db2`, makes the emulator stop in the normal way when its terminal closes on macOS.
 
 | Pull request | Commit | |
 |---|---|---|

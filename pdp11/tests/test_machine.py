@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import sys
 import time
@@ -186,6 +187,14 @@ def test_a_snapshot_goes_on_where_it_was(pack: str, tmp_path: Path) -> None:
         machine.until("@")                          # it was halted to be saved
         machine.command("P", "\n")
         assert "1-Jun-75" in machine.command("DATE")
+
+
+def test_the_signal_that_macos_sends_when_a_terminal_closes(pack: str, tmp_path: Path) -> None:
+    snapshot = tmp_path / "snapshot"
+    with Machine(pack, f"--save={snapshot}") as machine:
+        machine.boot()
+        machine.console.process.send_signal(signal.SIGHUP)
+        assert machine.off() == 0 and snapshot.exists()
 
 
 def test_without_a_disk_it_is_in_the_monitor() -> None:
