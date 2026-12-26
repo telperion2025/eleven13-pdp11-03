@@ -17,7 +17,7 @@ Two things follow from that:
 
 ## The version it started from
 
-The commits below, from pull requests that were still open on 26 December 2026. Commit `d31cfe8`, on eleven13's branch `claude/project-thread-v5ilqz`, puts them together. The next ones there are fixes for the pull requests: `3b43db2` for a terminal that closes on macOS, `f31c2e0` for the RL11 controller, and `6ebe4f4`, which merges `0b3a652` of pull request 21, for the BCPL compiler.
+The commits below, from pull requests that were still open on 26 December 2026. Commit `d31cfe8`, on eleven13's branch `claude/project-thread-v5ilqz`, puts them together. The next ones there are fixes: `3b43db2` for a terminal that closes on macOS, `f31c2e0` for the RL11 controller, and `6ebe4f4`, which merges `0b3a652` of pull request 21, for the BCPL compiler, and `20ce088` for the clock while RT-11 waits. They are in [pull request 23](https://github.com/telperion2025/eleven13/pull/23).
 
 | Pull request | Commit | |
 |---|---|---|
