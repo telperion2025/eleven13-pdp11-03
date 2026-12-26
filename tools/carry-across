@@ -22,7 +22,7 @@ rm -f "$index"
 while IFS= read -r path; do
     case $path in
         '' | '#'*) ;;
-        !*) GIT_INDEX_FILE=$index git rm --cached --quiet -- "${path#!}" ;;
+        !*) GIT_INDEX_FILE=$index git rm --cached --quiet --ignore-unmatch -- "${path#!}" ;;
         *) git ls-tree -r "$commit" -- "$path" | GIT_INDEX_FILE=$index git update-index --index-info ;;
     esac
 done <tools/shared-files

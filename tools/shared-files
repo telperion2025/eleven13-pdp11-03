@@ -8,6 +8,7 @@ bcpl
 demos/tek4010
 docs/tek4010.png
 fortran
+!fortran/build_fortran.py
 gallery
 !gallery/build.py
 images/RTV4RK.00
@@ -45,6 +46,7 @@ pdp11/graphics/vt100.py
 pdp11/serial_line.py
 pdp11/session.py
 pdp11/tek4010_window.py
+pdp11/tests/fortran
 pdp11/tests/test_tek4010.py
 pdp11/tests/test_vt100.py
 pdp11/vt100_window.py
