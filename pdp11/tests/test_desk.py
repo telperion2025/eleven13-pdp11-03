@@ -161,7 +161,7 @@ def test_a_session(window: Desk) -> None:
     wait_for(window, lambda: written(".D 56=0") and at_the_dot())
     assert window.running
 
-    window.insert("rx1", disks.path_of(disks.FLOPPIES[2]))
+    window.insert("rx1", str(disks.MY_DISKS / "tekdem.rx01"))
     window._type("DIR DX1:")
     wait_for(window, lambda: written("TEKDEM") and at_the_dot())
     window.insert("rx1", window.setup.rx0)

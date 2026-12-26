@@ -38,8 +38,8 @@ Without a cartridge, the machine starts from floppy 0. Put in the RT-11 V4 syste
 | Floppy | |
 |---|---|
 | BCPL compiler | [a compiler that runs on the machine itself](bcpl/README.md), with example programs |
-| FORTRAN IV | [a compiler close to DEC's](fortran/README.md), with drawing on the 4010 |
 | Art gallery | [pictures after Georg Nees, Vera Molnár and Manfred Mohr](gallery/README.md), for the 4010 |
+| FORTRAN IV | [a compiler close to DEC's](fortran/README.md), with drawing on the 4010 |
 | 4010 demonstration | [three pictures, and drawing with the crosshair](demos/tek4010/README.md) |
 | RT-11 V4 system | starts without a cartridge |
 
