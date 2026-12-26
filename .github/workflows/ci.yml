@@ -52,6 +52,7 @@ jobs:
           cat ~/Library/Logs/pdp11-03.log
           pgrep -fl bin/pdp11-03
           screencapture -x desk.png || true
+          pkill -f bin/pdp11-03         # while it runs, uv cannot tidy its cache
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
