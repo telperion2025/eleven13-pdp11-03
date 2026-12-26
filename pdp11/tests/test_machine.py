@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -40,6 +42,32 @@ def test_bcpl(pack: str, tmp_path: Path) -> None:
         machine.command("RUN DX0:SURF")
         machine.run(1)
         assert sum(isinstance(mark, Vector) for mark in machine.tube.stored) > 100
+
+
+def test_fortran(pack: str, tmp_path: Path) -> None:
+    """Install it as its manual says. Then compile, link and run programs, and compare what
+    they write with what they write in eleven13."""
+    sources, floppy = Path(__file__).parent / "fortran", tmp_path / "work.rx01"
+    tool = [sys.executable, "-I", str(disks.ROOT / "bcpl" / "rt11disk.py")]
+    subprocess.run([*tool, "new", floppy], check=True)
+    for name in ("LANG", "FORMS", "ERRORS"):
+        subprocess.run([*tool, "put", floppy, sources / f"{name}.FOR"], check=True)
+    with Machine(pack, f"--rx={copy_of('fortran.rx01', tmp_path)}", f"--rx={floppy}") as machine:
+        machine.boot()
+        machine.command("COPY DX0:(FORTRA.SAV,FORLIB.OBJ) SY:")
+        answers = ["12,2.5", "  7   1500", "3,,2*7 5", "'XY'", "FORTRAN IV"]
+        for name, typed in (("LANG", []), ("FORMS", answers)):
+            assert "?" not in machine.command(f"FORTRAN DX1:{name}")
+            assert "?" not in machine.command(f"LINK {name},FORLIB")
+            wanted = (sources / f"{name}.TXT").read_text().strip()
+            written = machine.command("\r".join([f"RUN {name}", *typed]), "\r\n\r\n.")
+            written = written.replace("\r", "").split("\n", 1)[1][:-1]
+            assert written.strip() == wanted
+        errors = machine.command("FORTRAN DX1:ERRORS").replace("\r", "")
+        assert (sources / "ERRORS.TXT").read_text().strip() in errors
+        machine.command("EXECUTE DX0:WAVE/LINKLIBRARY:FORLIB")
+        machine.run(1)
+        assert sum(isinstance(mark, Vector) for mark in machine.tube.stored) > 300
 
 
 def test_the_gallery(pack: str, tmp_path: Path) -> None:

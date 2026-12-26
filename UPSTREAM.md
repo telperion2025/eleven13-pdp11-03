@@ -17,22 +17,22 @@ Two things follow from that:
 
 ## The version it started from
 
-Commit `82f2d95` of eleven13, with these pull requests, which were still open on 26 December 2026:
+The commits below, from pull requests that were still open on 26 December 2026. Commit `d31cfe8`, on eleven13's branch `claude/project-thread-v5ilqz`, puts them together.
 
 | Pull request | Commit | |
 |---|---|---|
 | [20](https://github.com/telperion2025/eleven13/pull/20) | `9941bf1` | VT100, VT52 and Tektronix 4010 windows |
-| [21](https://github.com/telperion2025/eleven13/pull/21) | `bdd2a29` | the BCPL compiler |
-| [22](https://github.com/telperion2025/eleven13/pull/22) | `82f2d95` | the art gallery; contains the other two |
+| [21](https://github.com/telperion2025/eleven13/pull/21) | `5384ea7` | the BCPL and FORTRAN IV compilers |
+| [22](https://github.com/telperion2025/eleven13/pull/22) | `82f2d95` | the art gallery |
 
 ## What is shared
 
 [tools/shared-files](tools/shared-files) has the list. Of these:
 
 - **The processor, bus, disk controllers and terminals** (`pascal/`) were cut down: no memory management, no separate floating-point processor, no commercial instructions, tapes or large disks. Comments there that name a file such as `pdp11/cpu/…` mean the Python version, in eleven13.
-- **The VT100 and 4010 windows, BCPL, the gallery and the demonstration** are the same files. The floppies `bcpl.rx01`, `gallery.rx01` and `tekdem.rx01` are built in eleven13.
+- **The VT100 and 4010 windows, BCPL, FORTRAN, the gallery and the demonstration** are the same files. The floppies `bcpl.rx01`, `fortran.rx01`, `gallery.rx01` and `tekdem.rx01` are built in eleven13.
 - **Only here** are the front panel (`pascal/src/panel.pas`), the machine's window (`pdp11/desk.py`) and the box of disks (`pdp11/disks.py`).
 
 ## Another floppy for the box
 
-Put its image in a folder here, and add a line to `FLOPPIES` in `pdp11/disks.py`, with commands to try. The FORTRAN IV compiler that is being written for eleven13 can come that way.
+Put its image in a folder here, and add a line to `FLOPPIES` in `pdp11/disks.py`, with commands to try.

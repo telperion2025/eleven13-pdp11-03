@@ -38,6 +38,7 @@ Without a cartridge, the machine starts from floppy 0. Put in the RT-11 V4 syste
 | Floppy | |
 |---|---|
 | BCPL compiler | [a compiler that runs on the machine itself](bcpl/README.md), with example programs |
+| FORTRAN IV | [a compiler close to DEC's](fortran/README.md), with drawing on the 4010 |
 | Art gallery | [pictures after Georg Nees, Vera Molnár and Manfred Mohr](gallery/README.md), for the 4010 |
 | 4010 demonstration | [three pictures, and drawing with the crosshair](demos/tek4010/README.md) |
 | RT-11 V4 system | starts without a cartridge |
@@ -83,4 +84,4 @@ make -C pascal all test-tools
 uv run --extra dev pytest
 ```
 
-The tests start RT-11, compile with BCPL, look at the vectors that the gallery draws, change floppies and operate the switches. With a checkout of eleven13 next to this one (or named in `ELEVEN13`) that is built the same way, both emulators also run the same 3000 random programs and boots, and must end in the same state.
+The tests start RT-11, compile with BCPL and FORTRAN, look at the vectors that the gallery draws, change floppies and operate the switches. With a checkout of eleven13 next to this one (or named in `ELEVEN13`) that is built the same way, both emulators also run the same 3000 random programs and boots, and must end in the same state.

@@ -6,13 +6,7 @@ A FORTRAN IV compiler that runs on the PDP-11 itself, under RT-11, on an 11/03 w
 
 ## Start
 
-Work on copies of the disks, because RT-11 writes to them:
-
-```sh
-cp images/RTV4RK.00 work.rk05
-cp fortran/fortran.rx01 fortran.rx01
-uv run eleven13 --machine 11/03 --rk work.rk05 --disk fortran.rx01 --boot rk
-```
+It is in the box of floppies. Put it in drive 0, and start the machine with the RT-11 V4 cartridge.
 
 Copy the compiler and its library to the system disk once:
 
@@ -51,7 +45,7 @@ RT-11's own commands compile, link and run it:
 | `WAVE` | draws the picture above |
 | `PLTX.FOR` | lets the DECUS plotting package 11-431 draw on a 4010, see below |
 
-`RUN DX0:WAVE` draws on the 4010 on the second serial line, at 176500, if the machine has one there. Otherwise it draws on the console, which must then be a 4010. The emulator's own 4010 window, with `--console 4010` and `--line2 4010`, comes with pull request 20.
+`RUN DX0:WAVE` draws on the 4010 on the second serial line, at 176500, if the machine has one there. Otherwise it draws on the console, which must then be a 4010. In the machine's window, choose the 4010 beside the VT52, or as the only terminal.
 
 ## The language
 
@@ -87,13 +81,13 @@ The names for drawing are those of Tektronix's Terminal Control System of the ti
 
 RT-11's SYSLIB adds routines for texts, files and the machine itself, such as `SCOPY`, `CONCAT` and `IPEEK`. LINK finds them by itself.
 
-The arithmetic uses the FP11 or the FIS instructions if the machine has them, and subroutines if not. The results are the same.
+The arithmetic uses the FIS instructions, which this machine has.
 
 A routine in MACRO is called with DEC's convention: R5 is the address of a list with the number of arguments and then their addresses, and a function leaves its result in R0, or R0 and R1.
 
 ## Programs from DECUS
 
-These are on disks in [images/](../images/).
+These are on disks in the `images` folder of [eleven13](https://github.com/telperion2025/eleven13).
 
 **DECUS 11-431, plotting package, 1979.** It was written for a plotter on a PDP-11/34. All of it compiles as it is. With `PLTX.FOR` in place of its own `PLTX`, which sends the steps to the plotter, it draws on the 4010:
 
@@ -115,6 +109,7 @@ The Votrax speech program (11-375) and the virtual terminal (11-417) compile too
 | `FORABS`, `FORMAX`, `FORELE`, `FORRAN`, `FOREXI`, `FORTIM`, `FORSEC`, `FORDAT` | functions and small subroutines |
 | `FPMATH.MAC` | real numbers; BCPL uses it as well |
 | `FORTEK.MAC`, `FORTCS.FOR` | the 4010 |
-| `build_fortran.py` | makes `fortran.rx01` from all this, in a few minutes |
+
+`fortran.rx01` is made from these files in eleven13, where the compiler is developed.
 
 The compiler reads each program unit several times. The first time it takes in the declarations; after that it repeats until it knows which jumps are too long for a branch instruction, and then it writes the object module.
