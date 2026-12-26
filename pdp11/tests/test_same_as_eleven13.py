@@ -283,9 +283,7 @@ def test_the_same_boot(tmp_path: Path, name: str, disk: Path, register: int) -> 
     for part in range(60):
         state, found = both.run(state, 50_000)
         assert not found, f"part {part}: " + "; ".join(found[:10])
-    assert "RT-11" in subprocess.run(["strings"], input=b"".join(
-        word.to_bytes(2, "little") for word in words_of(state["ram"])), capture_output=True,
-        check=True).stdout.decode()
+    assert b"RT-11" in b"".join(word.to_bytes(2, "little") for word in words_of(state["ram"]))
     both.close()
     ours, theirs = both.directories
     assert (ours / name).read_bytes() == (theirs / name).read_bytes()

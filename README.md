@@ -29,7 +29,7 @@ Click on **DC ON**. The terminals appear and RT-11 starts. At its dot, type a co
 | **RUN** lamp | on while the processor works |
 | floppy drives **0** and **1** | click to change the floppy, also while the machine runs. RT-11 calls them DX0 and DX1. Drive 1 only works while there is a floppy in drive 0 |
 | cartridge drive **DK** | RT-11 starts from here. Click to change the cartridge, with the power off. It takes RK05, RL01 and RL02 images |
-| **Original speed** | about as fast as the real processor, and the clock then keeps exact time. Otherwise it is as fast as your computer allows |
+| **Original speed** | about as fast as the real processor, and the clock then keeps exact time. Otherwise programs run as fast as your computer allows, and time runs ahead while they compute |
 
 Without a cartridge, the machine starts from floppy 0. Put in the RT-11 V4 system floppy for that.
 
@@ -43,7 +43,7 @@ Without a cartridge, the machine starts from floppy 0. Put in the RT-11 V4 syste
 | 4010 demonstration | [three pictures, and drawing with the crosshair](demos/tek4010/README.md) |
 | RT-11 V4 system | starts without a cartridge |
 
-The machine works on copies of these, in the folder `my-disks`, and keeps them. **Fresh copy** in a drive's menu brings the original back. **New blank one** makes an empty floppy. Prepare it with `INITIALIZE DX1:` (or DX0), and it is ready for `COPY`.
+The machine works on copies of these, in the folder `my-disks`, and keeps them. Only one copy of the machine can use them at a time. **Fresh copy** in a drive's menu brings the original back. **New blank one** makes an empty floppy. Prepare it with `INITIALIZE DX1:` (or DX0), and it is ready for `COPY`.
 
 ## The terminals
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from tkinter import messagebox
 from typing import TYPE_CHECKING
 
 import pytest
@@ -65,12 +64,36 @@ def test_a_blank_disk_never_replaces_another(my_disks: Path) -> None:
         disks.make_blank(str(mine), disks.RX01_BYTES)
 
 
+def test_a_copy_that_fails_leaves_nothing_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_source: Path, target: Path) -> None:
+        target.write_bytes(b"half a disk")
+        raise OSError("No space left on device")
+
+    path = disks.path_of(disks.FLOPPIES[0])
+    with monkeypatch.context() as patch:
+        patch.setattr("shutil.copyfile", fail)
+        with pytest.raises(disks.DiskError):
+            disks.fetch(path)
+    assert not Path(path).exists()
+    disks.fetch(path)
+    assert disks.is_floppy(path)
+
+
+def test_only_one_machine_at_a_time_uses_the_disks() -> None:
+    first = disks.reserve()
+    with pytest.raises(disks.DiskError, match="Another"):
+        disks.reserve()
+    first.close()
+    disks.reserve().close()
+
+
 def test_cartridges(tmp_path: Path) -> None:
     for name, size, option in (("a.dsk", disks.RK05_BYTES, "rk"), ("b.dsk", 5242880, "rl"),
                                ("c.rl02", 512, "rl"), ("d.dsk", disks.RL02_BYTES, "rl")):
         disks.make_blank(str(tmp_path / name), size)
         assert disks.cartridge_option(str(tmp_path / name)) == option
-    for name, size in (("floppy", disks.RX01_BYTES), ("empty", 0), ("odd", 1001)):
+    for name, size in (("floppy", disks.RX01_BYTES), ("empty", 0), ("odd", 1001),
+                       ("odd.rk05", 256 * 1001), ("large.rk05", disks.RK05_BYTES + 512)):
         disks.make_blank(str(tmp_path / name), size)
         with pytest.raises(disks.DiskError):
             disks.cartridge_option(str(tmp_path / name))
@@ -88,6 +111,17 @@ def test_arguments() -> None:
                                  f"--rk={setup.cartridge}"]
     setup.rx0, setup.cartridge, setup.real_speed = "", "", True
     assert setup.arguments() == ["--rx=", f"--rx={setup.rx1}", "--throttle"]
+
+
+def test_one_floppy_cannot_be_in_both_drives(tmp_path: Path) -> None:
+    setup = new_setup()
+    for path in (setup.rx0, setup.rx1, setup.cartridge):
+        disks.fetch(path)
+    link = tmp_path / "link.rx01"
+    link.symlink_to(setup.rx0)
+    setup.rx1 = str(link)
+    with pytest.raises(disks.DiskError, match="both"):
+        setup.arguments()
 
 
 def test_the_setup_is_remembered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,8 +153,9 @@ def window(monkeypatch: pytest.MonkeyPatch) -> Iterator[Desk]:
         root = tkinter.Tk()
     except tkinter.TclError as error:
         pytest.skip(f"no screen: {error}")
-    monkeypatch.setattr(messagebox, "askokcancel", lambda *_args, **_options: True)
+    monkeypatch.setattr("tkinter.messagebox.askokcancel", lambda *_args, **_options: True)
     window = Desk(root, new_setup())
+    _complaints[id(window)] = []
     monkeypatch.setattr(window, "_complain", lambda message: complaints(window).append(message))
     yield window
     if window.terminals is not None:
@@ -132,7 +167,7 @@ _complaints: dict[int, list[str]] = {}
 
 
 def complaints(window: Desk) -> list[str]:
-    return _complaints.setdefault(id(window), [])
+    return _complaints[id(window)]
 
 
 def wait_for(window: Desk, condition: Callable[[], bool]) -> None:
@@ -176,6 +211,72 @@ def test_a_session(window: Desk) -> None:
     window.flip("run")
     window.flip("power")
     assert window.terminals is None and not window.running and terminals.exit_code == 0
+
+
+def test_disks_that_cannot_be_used(window: Desk, tmp_path: Path,
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    before = window.setup.rx0
+    window.insert("rx0", str(tmp_path / "missing.rx01"))
+    window.insert("rx0", str(tmp_path))
+    disks.fetch(window.setup.rx1)
+    (tmp_path / "link").symlink_to(window.setup.rx1)
+    window.insert("rx0", str(tmp_path / "link"))
+    two_lines = tmp_path / "two\nlines"
+    disks.make_blank(str(two_lines), disks.RX01_BYTES)
+    window.insert("rx0", str(two_lines))
+    assert len(complaints(window)) == 4 and window.setup.rx0 == before
+
+    blank = tmp_path / "é blank .rx01"
+    disks.make_blank(str(blank), disks.RX01_BYTES)
+    monkeypatch.setattr("os.access", lambda _path, _mode: False)
+    window.insert("rx0", str(blank))
+    assert "read-only" in complaints(window)[-1] and window.setup.rx0 == str(blank)
+
+
+def test_power_on_with_a_disk_that_has_gone(window: Desk, tmp_path: Path) -> None:
+    window.setup.rx0 = str(tmp_path / "gone.rx01")
+    window.flip("power")
+    assert window.terminals is None and "gone" in complaints(window)[0]
+    window.insert("rx0", "")
+    window.flip("power")                    # and the disks are not reserved any more
+    assert window.terminals is not None and len(complaints(window)) == 1
+
+
+def test_a_second_machine(window: Desk) -> None:
+    other = disks.reserve()
+    window.flip("power")
+    assert window.terminals is None and "Another" in complaints(window)[0]
+    other.close()
+    for _ in range(3):
+        window.flip("power")
+        assert window.terminals is not None
+        wait_for(window, lambda: window.running)
+        window.flip("power")
+        assert window.terminals is None
+    assert len(complaints(window)) == 1
+
+
+def test_an_emulator_that_dies(window: Desk) -> None:
+    window.flip("power")
+    assert window.terminals is not None
+    wait_for(window, lambda: window.running)
+    window.terminals._line.process.kill()
+    wait_for(window, lambda: window.terminals is None)
+    assert complaints(window) == ["The emulator ended with code -9."]
+    window.flip("power")
+    assert window.terminals is not None
+
+
+def test_switched_on_at_halt_without_a_disk(window: Desk) -> None:
+    for name in ("rx0", "rx1", "cartridge"):
+        window.insert(name, "")
+    window.flip("run")
+    window.flip("power")
+    assert window.terminals is not None and complaints(window) == []
+    vt52 = window.terminals.console
+    assert isinstance(vt52, VT100Window)
+    wait_for(window, lambda: any("@" in line for line in vt52.terminal.text()))
+    assert not window.running
 
 
 def test_the_menu_of_a_drive(window: Desk) -> None:

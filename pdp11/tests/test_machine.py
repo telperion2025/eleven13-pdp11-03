@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import sys
 import time
@@ -12,6 +13,16 @@ import pytest
 from pdp11 import disks
 from pdp11.graphics.tek4010 import GIN, Vector
 from pdp11.tests.rt11 import Machine, copy_of
+
+
+def time_used(machine: Machine) -> float:
+    """by the emulator, in seconds"""
+    found = subprocess.run(["ps", "-o", "time=", "-p", str(machine.console.process.pid)],
+                           capture_output=True, text=True, check=True).stdout
+    seconds = 0.0
+    for part in found.strip().replace("-", ":").split(":"):
+        seconds = 60 * seconds + float(part)
+    return seconds
 
 
 @pytest.fixture
@@ -118,7 +129,9 @@ def test_floppies_are_changed_while_it_runs(pack: str, tmp_path: Path) -> None:
         assert "?DIR-F-" in machine.command("DIR DX0:")
         (tmp_path / "large").write_bytes(bytes(disks.RK05_BYTES))
         machine.tell(f"RX0 {tmp_path / 'large'}")
-        assert "ERROR" in machine.panel_text and "RX1" in machine.panel_text
+        machine.tell(f"RX0 {tmp_path / 'missing'}")
+        assert machine.panel_text.count("ERROR") == 2 and "RX1" in machine.panel_text
+        assert not (tmp_path / "missing").exists()
 
 
 def test_a_blank_floppy(pack: str, tmp_path: Path) -> None:
@@ -176,6 +189,18 @@ def test_the_clock_switch(pack: str) -> None:
         assert start + 2 <= seconds() <= start + 6
 
 
+def test_the_clock_is_right_while_rt11_waits(pack: str) -> None:
+    """Without --throttle. The computer has nothing to do then either."""
+    with Machine(pack) as machine:
+        machine.boot()
+        machine.command("TIME 12:00:00")
+        used = time_used(machine)
+        machine.run(4)
+        assert time_used(machine) - used < 1
+        found = machine.command("TIME").split()[1]
+        assert "12:00:03" <= found <= "12:00:06"
+
+
 def test_a_snapshot_goes_on_where_it_was(pack: str, tmp_path: Path) -> None:
     snapshot = tmp_path / "snapshot"
     with Machine(pack, f"--save={snapshot}") as machine:
@@ -186,6 +211,14 @@ def test_a_snapshot_goes_on_where_it_was(pack: str, tmp_path: Path) -> None:
         machine.until("@")                          # it was halted to be saved
         machine.command("P", "\n")
         assert "1-Jun-75" in machine.command("DATE")
+
+
+def test_the_signal_that_macos_sends_when_a_terminal_closes(pack: str, tmp_path: Path) -> None:
+    snapshot = tmp_path / "snapshot"
+    with Machine(pack, f"--save={snapshot}") as machine:
+        machine.boot()
+        machine.console.process.send_signal(signal.SIGHUP)
+        assert machine.off() == 0 and snapshot.exists()
 
 
 def test_without_a_disk_it_is_in_the_monitor() -> None:
