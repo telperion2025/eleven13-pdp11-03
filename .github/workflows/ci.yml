@@ -34,7 +34,7 @@ jobs:
           git init -q ../eleven13
           git -C ../eleven13 fetch -q --depth 1 https://github.com/telperion2025/eleven13 "$version"
           git -C ../eleven13 checkout -q FETCH_HEAD
-          make -C ../eleven13/pascal test-tools
+          make -C ../eleven13/pascal all test-tools
       - run: uv sync --extra dev
       - run: uv run ruff check .
       - run: uv run mypy pdp11

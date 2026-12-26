@@ -83,4 +83,4 @@ make -C pascal all test-tools
 uv run --extra dev pytest
 ```
 
-The tests start RT-11, compile with BCPL, look at the vectors that the gallery draws, change floppies and operate the switches. With a checkout of eleven13 next to this one (or named in `ELEVEN13`) that has its test tools built, both emulators also run the same 3000 random programs and boots, and must end in the same state.
+The tests start RT-11, compile with BCPL, look at the vectors that the gallery draws, change floppies and operate the switches. With a checkout of eleven13 next to this one (or named in `ELEVEN13`) that is built the same way, both emulators also run the same 3000 random programs and boots, and must end in the same state.
