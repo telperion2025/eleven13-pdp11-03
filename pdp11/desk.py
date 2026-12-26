@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import time
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -531,8 +532,10 @@ def main() -> int:
     try:
         import tkinter as tk
     except ImportError as error:
-        raise SystemExit("This needs tkinter. On Linux install the system's package for it, such "
-                         "as python3-tk; on a Mac it is part of Python.") from error
+        version = ".".join(platform.python_version_tuple()[:2])
+        raise SystemExit(f"Python {version} here has no tkinter, which draws the windows. On a "
+                         f"Mac with Homebrew: brew install python-tk@{version}\nOn Debian and "
+                         "Ubuntu: sudo apt install python3-tk") from error
     try:
         root: Any = tk.Tk()
     except tk.TclError as error:

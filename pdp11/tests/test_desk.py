@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from tkinter import messagebox
 from typing import TYPE_CHECKING
 
 import pytest
@@ -154,7 +153,7 @@ def window(monkeypatch: pytest.MonkeyPatch) -> Iterator[Desk]:
         root = tkinter.Tk()
     except tkinter.TclError as error:
         pytest.skip(f"no screen: {error}")
-    monkeypatch.setattr(messagebox, "askokcancel", lambda *_args, **_options: True)
+    monkeypatch.setattr("tkinter.messagebox.askokcancel", lambda *_args, **_options: True)
     window = Desk(root, new_setup())
     _complaints[id(window)] = []
     monkeypatch.setattr(window, "_complain", lambda message: complaints(window).append(message))
