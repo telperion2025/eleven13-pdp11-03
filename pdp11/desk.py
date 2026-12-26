@@ -12,11 +12,12 @@ tkinter is imported late, so that most of the tests need neither it nor a screen
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from pdp11 import disks
 from pdp11.disks import Disk, DiskError
@@ -48,9 +49,13 @@ class Setup:
     def arguments(self) -> list[str]:
         """The emulator's command line. Raises DiskError."""
         floppies = [self.rx0, self.rx1]
+        if self.rx0 and self.rx1 and disks.same(self.rx0, self.rx1):
+            raise DiskError(f"{disks.label(self.rx0)} cannot be in both drives.")
         for path in (*floppies, self.cartridge):
             if path and not Path(path).exists():
                 raise DiskError(f"{path} has gone. Take the disk out, or choose another.")
+            if path:
+                disks.check(path)
         for path in floppies:
             if path and not disks.is_floppy(path):
                 raise DiskError(f"{Path(path).name} is not an RX01 floppy.")
@@ -135,6 +140,7 @@ class Desk:
         self.running = False                    # the RUN lamp
         self.halt = False                       # the HALT switch
         self._received = b""
+        self._reserved: IO[bytes] | None = None     # my-disks/, while the power is on
         self._busy: dict[str, float] = {}
         self._lamps: dict[str, int] = {}
 
@@ -142,6 +148,8 @@ class Desk:
         root.configure(bg=CASE)
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.quit)
+        if root.tk.call("tk", "windowingsystem") == "aqua":
+            root.createcommand("tk::mac::Quit", self.quit)
         self._canvas = tk.Canvas(root, width=WIDTH, height=HEIGHT, bg=CASE, highlightthickness=0)
         self._canvas.pack()
         self._menu = tk.Menu(root, tearoff=False)
@@ -318,19 +326,25 @@ class Desk:
         setup = self.setup
         self._canvas.configure(cursor="watch")
         self._root.update_idletasks()
+        reserved = None
         try:
+            reserved = disks.reserve()
             for path in (setup.rx0, setup.rx1, setup.cartridge):
                 disks.fetch(path)
             session = Session([engine(), *setup.arguments()], setup.console, self._has_second())
             self.terminals = Terminals(self._root, session, self._ended)
         except (DiskError, EngineError, OSError) as error:
+            if reserved is not None:
+                reserved.close()
             self._complain(str(error))
             return
         finally:
             self._canvas.configure(cursor="")
+        self._reserved = reserved
         self._tell(f"LTC {setup.clock:d}")
         self._tell(f"HALT {self.halt:d}")
         save_setup(setup)
+        self._choose_terminals()
         self._draw()
         self._move_below(self.terminals.windows[0])
 
@@ -347,6 +361,10 @@ class Desk:
         self.terminals = None
         self.running = False
         self._received = b""
+        if self._reserved is not None:
+            self._reserved.close()
+            self._reserved = None
+        self._choose_terminals()
         self._draw()
         self._root.lift()
         if message:
@@ -372,7 +390,10 @@ class Desk:
     def _choose_terminals(self) -> None:
         self.setup.console = list(TERMINALS)[self._console.current()]
         self.setup.second_4010 = self._second.get()
-        self._second_box.state(["disabled" if self.setup.console == "4010" else "!disabled"])
+        on = self.terminals is not None         # then they stay as they are
+        self._console.state(["disabled" if on else "!disabled"])
+        self._second_box.state(["disabled" if on or self.setup.console == "4010"
+                                else "!disabled"])
 
     def _has_second(self) -> bool:
         return self.setup.second_4010 and self.setup.console != "4010"
@@ -447,20 +468,24 @@ class Desk:
         try:
             if path:
                 disks.fetch(path)
+                disks.check(path)
                 if name == "cartridge":
                     disks.cartridge_option(path)
                 elif not disks.is_floppy(path):
                     raise DiskError(f"{Path(path).name} is not an RX01 floppy: those have "
                                     f"{disks.RX01_BYTES} bytes.")
-                elif path in (self.setup.rx0, self.setup.rx1) and getattr(self.setup, name) != path:
+                elif disks.same(path, self.setup.rx1 if name == "rx0" else self.setup.rx0):
                     raise DiskError(f"{disks.label(path)} is in the other drive.")
         except DiskError as error:
             self._complain(str(error))
             return
         setattr(self.setup, name, path)
         if name != "cartridge":
-            self._tell(f"{name.upper()} {path}".rstrip())
+            self._tell(f"{name.upper()} {path}" if path else name.upper())
         self._draw()
+        if path and not os.access(path, os.W_OK):
+            self._complain(f"{disks.label(path)} is read-only. The PDP-11 can write to it, but "
+                           "that is lost when the disk is taken out or the power goes off.")
 
     def _choose_file(self, name: str) -> None:
         from tkinter import filedialog
@@ -470,11 +495,10 @@ class Desk:
 
     def _new_blank(self, name: str) -> None:
         from tkinter import filedialog
-        disks.MY_DISKS.mkdir(exist_ok=True)
         ending, size = (".rk05", disks.RK05_BYTES) if name == "cartridge" \
             else (".rx01", disks.RX01_BYTES)
         path = filedialog.asksaveasfilename(parent=self._root, title="A name for the new disk",
-                                            initialdir=disks.MY_DISKS, defaultextension=ending,
+                                            initialdir=disks.my_folder(), defaultextension=ending,
                                             confirmoverwrite=False)
         if not path:
             return

@@ -90,6 +90,8 @@ begin
     'RX0', 'RX1':
       try
         Image := nil;
+        if (Value <> '') and not FileExists(Value) then
+          raise EUserError.CreateFmt('there is no %s', [Value]);
         if Value <> '' then
           Image := OpenRx01(Value);
         FMachine.Floppies.ChangeDiskette(ord(Name[3]) - ord('0'), Image);

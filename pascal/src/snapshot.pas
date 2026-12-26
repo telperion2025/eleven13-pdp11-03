@@ -79,7 +79,10 @@ function PackWords(const Words: TWordArray): TJSONObject;
 begin
   Result := TJSONObject.Create;
   Result.Add('words', length(Words));
-  Result.Add('data', Pack(Words[0], 2 * length(Words)));
+  if Words = nil then                  { a machine without a boot PROM }
+    Result.Add('data', '')
+  else
+    Result.Add('data', Pack(Words[0], 2 * length(Words)));
 end;
 
 function EventState(Machine: TMachine; const Event: TClockEvent): TJSONObject;
@@ -250,6 +253,8 @@ begin
   if State.Integers['words'] <> length(Words) then
     Bad(Format('it has %d words of %s, this machine %d',
       [State.Integers['words'], What, length(Words)]));
+  if Words = nil then
+    exit;
   Raw := Unpack(State.Strings['data']);
   if length(Raw) <> 2 * length(Words) then
     Bad(What + ' is damaged');

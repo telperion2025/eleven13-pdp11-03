@@ -7,9 +7,11 @@ copied to my-disks/ when it is first used, and the copy is kept.
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).resolve().parent.parent
 MY_DISKS = ROOT / "my-disks"
@@ -19,6 +21,7 @@ RT11_FLOPPY = ROOT / "images" / "RT-11_v4.0_ORIGINAL_DISKS" / _KIT / f"{_KIT}.im
 
 RX01_BYTES = 77 * 26 * 128
 RK05_BYTES = 203 * 2 * 12 * 512
+RK05_BYTES_OLD = 4879 * 512                     # written by early versions of eleven13
 RL02_BYTES = 512 * 2 * 40 * 256
 
 
@@ -52,7 +55,7 @@ FLOPPIES = (
     Disk("tekdem.rx01", "4010 demonstration", ROOT / "demos" / "tek4010" / "tekdem.rx01",
          (("RUN {dx}:TEKDEM", "three pictures, then draw with the crosshair"),)),
     Disk("rt11-v4.rx01", "RT-11 V4 system", RT11_FLOPPY,
-         (("DIR {dx}:", "start from this floppy when there is no cartridge"),)),
+         (("DIR {dx}:", "what is on it: enough to start without a cartridge"),)),
 )
 CARTRIDGES = (Disk("rt11-v4.rk05", "RT-11 V4", RT11_PACK, SYSTEM_HINTS),)
 
@@ -83,11 +86,51 @@ def fetch(path: str, again: bool = False) -> None:
     disk = known(path)
     if disk is None or (Path(path).exists() and not again):
         return
+    unfinished = Path(path).with_name(Path(path).name + ".unfinished")
     try:
         MY_DISKS.mkdir(exist_ok=True)
-        shutil.copyfile(disk.original, path)
+        shutil.copyfile(disk.original, unfinished)
+        unfinished.replace(path)                # so that there is never half a disk
     except OSError as error:
         raise DiskError(f"{disk.label} cannot be copied: {error}") from error
+
+
+def reserve() -> IO[bytes]:
+    """Keep other copies of this program off my-disks/ until the file that this returns is
+    closed. Two machines that write to the same disk would destroy it."""
+    import fcntl  # here, because Windows does not have it
+
+    try:
+        MY_DISKS.mkdir(exist_ok=True)
+        file = open(MY_DISKS / ".in-use", "wb")
+    except OSError as error:
+        raise DiskError(f"The folder for the disks cannot be used: {error}") from error
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        file.close()
+        raise DiskError("Another PDP-11/03 is running with these disks. Switch it off "
+                        "first.") from error
+    return file
+
+
+def same(path: str, other: str) -> bool:
+    """Do both names stand for the same file?"""
+    try:
+        return path == other or os.path.samefile(path, other)
+    except OSError:
+        return False
+
+
+def check(path: str) -> None:
+    """Raise DiskError if the emulator cannot use the file."""
+    if len(path.splitlines()) > 1:
+        raise DiskError("A name with more than one line cannot be used.")
+    try:
+        with open(path, "rb"):
+            pass
+    except OSError as error:
+        raise DiskError(f"{path} cannot be read: {error.strerror}") from error
 
 
 def is_floppy(path: str) -> bool:
@@ -95,6 +138,15 @@ def is_floppy(path: str) -> bool:
         return Path(path).stat().st_size == RX01_BYTES
     except OSError:
         return False
+
+
+def my_folder() -> Path:
+    """Where to put new disks: my-disks/, unless that cannot be made"""
+    try:
+        MY_DISKS.mkdir(exist_ok=True)
+    except OSError:
+        return Path.home()
+    return MY_DISKS
 
 
 def my_floppies() -> list[str]:
@@ -117,7 +169,11 @@ def cartridge_option(path: str) -> str:
         raise DiskError(f"{file.name} is not an RK05, RL01 or RL02 cartridge.")
     # RK05 images may end early. So may those of an RL, but those are nearly always named so.
     name = file.name.lower()
-    return "rl" if ".rl" in name or "rtv5rl" in name or size > RK05_BYTES + 7 * 512 else "rk"
+    if ".rl" in name or "rtv5rl" in name or size > RK05_BYTES_OLD:
+        return "rl"
+    if size % 512 or RK05_BYTES < size < RK05_BYTES_OLD:
+        raise DiskError(f"{file.name} is not an RK05, RL01 or RL02 cartridge.")
+    return "rk"
 
 
 def make_blank(path: str, size: int) -> None:
