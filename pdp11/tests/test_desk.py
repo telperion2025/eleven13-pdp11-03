@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """The box of disks and the machine's window. The window needs a screen."""
 
 from __future__ import annotations

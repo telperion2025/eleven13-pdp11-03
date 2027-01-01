@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """The emulator without its windows, for the tests: a console to type on, and the panel"""
 
 from __future__ import annotations

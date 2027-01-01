@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """
 The PDP-11/03 as it stands on the desk: `pdp11-03` opens this window.
 

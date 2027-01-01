@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { pdp1103: a DEC PDP-11/03 emulator.
 
   This program parses the command line, puts the machine together, and runs it. When the

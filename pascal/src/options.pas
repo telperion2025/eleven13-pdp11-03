@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The command line. The window in pdp11/ starts the emulator with these options. }
 unit Options;
 

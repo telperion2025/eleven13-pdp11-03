@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """
 The PDP-11/03 while the power is on: the emulator as a separate process, without a window,
 and the windows of the terminals at the other end of its serial lines.

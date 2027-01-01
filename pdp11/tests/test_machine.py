@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """The machine with its own software: RT-11, the floppies in the box, and the front panel"""
 
 from __future__ import annotations
