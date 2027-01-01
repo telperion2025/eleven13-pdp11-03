@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """
 Comparison with eleven13, the repository that this one was cut out of.
 

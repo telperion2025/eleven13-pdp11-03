@@ -85,3 +85,7 @@ uv run --extra dev pytest
 ```
 
 The tests start RT-11, compile with BCPL and FORTRAN, look at the vectors that the gallery draws, change floppies and operate the switches. With a checkout of eleven13 next to this one (or named in `ELEVEN13`) that is built the same way, both emulators also run the same 3000 random programs and boots, and must end in the same state.
+
+## Licence
+
+Copyright (c) 2026 Andrew Christison, under the MIT licence: see [LICENSE](LICENSE). Other people's work in this repository keeps its own terms: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

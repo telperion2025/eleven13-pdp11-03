@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """
 The box of disks: what comes with the machine, and what the user has made.
 

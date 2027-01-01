@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { Putting the PDP-11/03 together: memory, boot PROM, devices in the order of their slots,
   and what is in their drives. }
 unit Machine;

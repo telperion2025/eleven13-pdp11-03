@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { All the instructions of the LSI-11: the basic ones, MTPS and MFPS, and those of the
   KEV11 option (EIS and FIS), which is fitted. }
 unit InstructionSet;

@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The files that hold floppies and cartridge disks.
 
   Disk images are raw sectors without a header, as SIMH uses them. Sectors are

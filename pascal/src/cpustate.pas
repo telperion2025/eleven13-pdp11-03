@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The registers of the processor: everything that a snapshot has to keep. }
 unit CpuState;
 

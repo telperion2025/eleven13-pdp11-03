@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The front panel, and the doors of the floppy drives, when they are in a window: --panel.
 
   The window is at the other end of a terminal device. Both sides send lines of text.

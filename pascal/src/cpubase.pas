@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The basic instruction set, with RTT, MARK, MTPS and MFPS.
 
   Condition codes are set before the result is written. }

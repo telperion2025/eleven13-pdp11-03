@@ -1,3 +1,4 @@
+{ Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE. }
 { The line clock (LTC): one register, at 177546, <7> done, <6> interrupt enable. It ticks
   60 times a second, taking a bus cycle as a microsecond, unless the LTC switch on the
   front panel is off. }
